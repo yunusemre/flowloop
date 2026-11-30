@@ -97,6 +97,11 @@
   .typing { display: flex; gap: 4px; padding: 6px 15px; }
   .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: pulse 1.2s infinite; }
   .typing span:nth-child(2) { animation-delay: .2s; }
+  /* görev başlarken (ajanlar çalışmadan önceki hazırlık): dönen gösterge ve canlı süre */
+  .preparing { display: flex; align-items: center; gap: 12px; padding: 12px 15px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .preparing .sub { color: var(--muted); font-size: 12.5px; }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .typing span:nth-child(3) { animation-delay: .4s; }
 
   .card { align-self: stretch; background: var(--panel); border: 2px solid var(--warn); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -371,7 +376,7 @@
     P.replaceChildren(...S.projects.map((p) =>
       el("div", { class: "item" + (p.name === S.selectedProject ? " active" : ""), title: p.root, onclick: () => selectProject(p.name) },
         el("span", { class: "dot" + (p.busy ? " running" : "") }),
-        el("span", { class: "grow" }, p.name),
+        el("span", { class: "grow" }, p.name, p.workspace ? el("div", { class: "sub" }, "workspace · değişecek repoları analist seçer") : null),
         el("button", { class: "small", title: "Kayıttan çıkar (dosyalara dokunmaz)", onclick: (e) => { e.stopPropagation(); removeProject(p.name); } }, "×"))));
     if (!S.projects.length) P.append(el("div", { class: "item sub" }, "Proje yok. + Ekle ile flowloop kurulu bir klasör ekle."));
     const list = [...S.sessions.values()].sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
@@ -392,6 +397,7 @@
     renderRelPicker();
     renderComposer();
   }
+  const isWs = () => !!S.projects.find((p) => p.name === S.selectedProject)?.workspace;
   const busyProject = () => S.projects.find((p) => p.name === S.selectedProject)?.busy;
   /** Görevle birlikte çalışılacak diğer projeler: tıkladıkça kapalı → okur → değiştirir */
   const REL_TEXT = { off: "", read: " · okur", edit: " · değiştirir" };
@@ -408,7 +414,8 @@
   function renderRelPicker() {
     const box = $("relPicker");
     const others = S.projects.filter((p) => p.name !== S.selectedProject);
-    if (!S.selectedProject || !others.length) { box.replaceChildren(); return; }
+    // workspace'te "Birlikte" yok: analist workspace'teki repoların hepsini okur ve değişecekleri seçer
+    if (!S.selectedProject || !others.length || isWs()) { box.replaceChildren(); return; }
     const on = others.filter((p) => (S.rel.get(p.name) || "off") !== "off");
     const shown = [...on, ...others.filter((p) => !on.includes(p)).slice(0, Math.max(0, REL_SHOWN - on.length))];
     shown.sort((a, b) => others.indexOf(a) - others.indexOf(b));
@@ -599,6 +606,7 @@
     const tasks = S.tasks || [];
     return el("div", { class: "empty" },
       el("h2", {}, S.selectedProject ? `${S.selectedProject} için bir görev başlat` : "Önce soldan bir proje seç"),
+      isWs() ? el("p", {}, "Bu bir workspace: proje seçmene gerek yok. Analist içindeki repoların hepsini okur, planda hangilerinin değişeceğini yazar; planı onaylayınca sadece o repolarda branch açılır.") : null,
       el("p", {}, S.mode === "ask"
         ? "Kod hakkında soru sor: ajan seçili projeleri (ve \"Birlikte\" seçtiklerini) okur, cevaplar; hiçbir şey değiştirmez. Cevabı beğenirsen tek tıkla işe çevirirsin."
         : "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: IDT-1 IDT-2"),
@@ -672,7 +680,8 @@
       }
       else nodes.push(renderInfo(m));
     }
-    if (s.status === "running") nodes.push(el("div", { class: "typing" }, el("span"), el("span"), el("span")));
+    if (s.status === "running" && preparing(s)) nodes.push(preparingBox(s));
+    else if (s.status === "running") nodes.push(el("div", { class: "typing" }, el("span"), el("span"), el("span")));
     if (s.canResume && s.status !== "running" && s.status !== "waiting") {
       const btn = el("button", { class: "primary", onclick: () => resumeSession(s, btn) }, "Kaldığı yerden devam et");
       nodes.push(el("div", { class: "resume-bar" }, el("span", {}, s.interrupted ? "Bu iş yarıda kaldı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz." : "Bu iş tamamlanmadı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz."), btn));
@@ -892,12 +901,28 @@
     renderSide(); renderMain(); growInput(); $("taskInput").focus();
   }
 
-  const relPayload = () => [...S.rel].filter(([n, v]) => v !== "off" && S.projects.some((p) => p.name === n)).map(([name, v]) => ({ name, edit: v === "edit" }));
+  const relPayload = () => isWs() ? [] : [...S.rel].filter(([n, v]) => v !== "off" && S.projects.some((p) => p.name === n)).map(([name, v]) => ({ name, edit: v === "edit" }));
+  /** Görev başladı ama ajanlar henüz çalışmıyor (Jira'dan çekme, git fetch, bağımlılık kurulumu) */
+  const preparing = (s) => s.kind !== "ask" && !s.messages.some((m) => (m.level === "step" && /ANALİST|TOPLU PLAN|SÜRDÜR|DEVELOPER|COMMITTER/.test(m.text)) || /^\s*▸ \w+$/.test(m.text));
+  function preparingBox(s) {
+    const since = s.startedAt || Date.now();
+    const t = el("span", { class: "elapsed", "data-since": String(since) }, ago(Date.now() - since));
+    const last = [...s.messages].reverse().find((m) => (m.level === "info" || m.level === "ok" || m.level === "warn") && !/^Ajan:/.test(m.text));
+    return el("div", { class: "preparing" }, el("div", { class: "spinner" }),
+      el("div", {}, el("div", {}, el("b", {}, "Hazırlanıyor… "), t),
+        el("div", { class: "sub" }, last ? last.text.split("\n")[0].slice(0, 140) : "Görev alınıyor, base güncelleniyor, bağımlılıklar kuruluyor. Bu bir dakikayı geçebilir; ekran bu sırada donmuş görünebilir.")));
+  }
+  // süre tarayıcıda sayılır: sunucu uzun bir komutu beklerken de ilerler
+  setInterval(() => {
+    for (const e of document.querySelectorAll(".elapsed[data-since]")) e.textContent = ago(Date.now() - Number(e.dataset.since));
+  }, 1000);
+
   async function startTask() {
     const text = $("taskInput").value.trim();
     if (!text) return $("taskInput").focus();
     if (!S.selectedProject) return showError("Önce soldan bir proje seç.");
     $("startBtn").disabled = true;
+    $("startBtn").textContent = "Başlatılıyor…";
     try {
       const f = followUp();
       if (f) {
@@ -909,8 +934,10 @@
         ? await api("POST", "/api/ask", { project: S.selectedProject, question: text, related: relPayload() })
         : await api("POST", "/api/run", { project: S.selectedProject, task: text, context: S.ctx || "", approvePlan: $("optPlan").checked, refresh: $("optRefresh").checked, noPush: $("optNoPush").checked, related: relPayload() });
       $("taskInput").value = ""; S.ctx = null; growInput();
-      await refresh();
+      // sohbet hemen açılır (hazırlık göstergesiyle); sunucu hazırlıkta meşgulken yenilemeyi beklemez
+      if (!S.sessions.has(r.session)) S.sessions.set(r.session, { id: r.session, kind: S.mode === "ask" ? "ask" : "task", project: S.selectedProject, title: text.split("\n")[0].slice(0, 80), status: "running", startedAt: Date.now(), messages: S.mode === "ask" ? [{ seq: 0, at: Date.now(), level: "user", text }] : [], prompt: null, companions: [] });
       selectSession(r.session);
+      refresh();
     } catch (e) { showError(e); }
     finally { renderComposer(); }
   }
@@ -1034,11 +1061,37 @@
       el.setRangeText(text, start, end, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
     };
+    // macOS'ta VS Code Cmd+C/V/X'i menüsünde yakalayıp panelin dış çerçevesinde çalıştırır; tuş bu sayfaya hiç
+    // ulaşmaz. Dış çerçeve (eklenti) pano olaylarını yakalayıp buraya iletir; bunun için seçili metni bildiririz.
+    let lastSel = "";
+    const reportSelection = () => {
+      const el = document.activeElement;
+      const t = editable(el) ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : String(window.getSelection() || "");
+      if (t === lastSel) return;
+      lastSel = t;
+      window.parent.postMessage({ type: "flowloop:selection", text: t.slice(0, 5_000_000) }, "*");
+    };
+    document.addEventListener("selectionchange", reportSelection);
+    document.addEventListener("select", reportSelection, true);
+    document.addEventListener("keyup", reportSelection, true);
+    document.addEventListener("mouseup", reportSelection, true);
+    // aynı yapıştırma iki yoldan gelirse (tuş + VS Code komutu) bir kez uygulanır
+    let lastPaste = { text: "", at: 0 };
     window.addEventListener("message", (e) => {
-      if (e.source !== window.parent || e.data?.type !== "flowloop:paste" || typeof e.data.text !== "string") return;
-      const el = pasteTarget;
+      if (e.source !== window.parent) return;
+      const d = e.data || {};
+      if (d.type === "flowloop:cut") {
+        const el = document.activeElement;
+        if (editable(el) && !el.readOnly) insert(el, "");
+        return;
+      }
+      if (d.type !== "flowloop:paste" || typeof d.text !== "string") return;
+      const el = pasteTarget || (editable(document.activeElement) ? document.activeElement : null);
+      const fromKey = !!pasteTarget;
       pasteTarget = null;
-      if (el) { el.focus(); insert(el, e.data.text); }
+      if (!fromKey && d.text === lastPaste.text && Date.now() - lastPaste.at < 600) return;
+      lastPaste = { text: d.text, at: Date.now() };
+      if (el) { el.focus(); insert(el, d.text); }
     });
     document.addEventListener("keydown", (e) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;

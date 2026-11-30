@@ -114,7 +114,7 @@ export function provenance(s: RunSummary): string[] {
 }
 
 let cachedVersions: { flowloop: string; sdk: string } | undefined;
-function toolVersions(): { flowloop: string; sdk: string } {
+export function toolVersions(): { flowloop: string; sdk: string } {
   if (cachedVersions) return cachedVersions;
   const read = (f: string) => {
     try {
@@ -185,6 +185,11 @@ export interface RunOptions {
   extraRelated?: ExtraRelated[];
   /** Çalıştırma klasörü açılınca kimliği bildirilir (sohbet arayüzü yarım kalan işi bununla sürdürür) */
   onRunStarted?: (id: string) => void;
+  /**
+   * Workspace'te analiz edilip onaylanmış plan: analist, açık sorular ve plan onayı bu çalıştırmada tekrar edilmez.
+   * Plandaki dosya yolları repo adıyla başlar ("<repo>/src/a.ts").
+   */
+  presetPlan?: { plan: string; reviewed: boolean; feedback?: { round: number; comment: string }[]; questions?: QuestionRecord[]; answers?: string; workspace?: { dir: string; runId: string } };
   now?: () => Date;
   /** Testlerde kontrol komutlarını taklit etmek için */
   checkRunner?: CheckRunner;
@@ -411,6 +416,8 @@ export interface RunSummary {
   assumptions?: string[];
   /** İnsanın bakması önerilenler */
   attention?: AttentionItem[];
+  /** Workspace çalıştırması ise: workspace klasörü ve oradaki kaydın kimliği */
+  workspace?: { dir: string; runId: string };
   /** Plan kullanıcıya onaya sunuldu mu; baştan analiz sayısı; analistin kırılımı kendiliğinden düzeltme sayısı */
   planReviewed?: boolean;
   planRestarts?: number;
@@ -1040,12 +1047,21 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     }
     return res;
   };
+  /**
+   * Kırılımdaki dosya yolları: ana reponunkiler "<ana-repo>/" öneki olmadan, ilgili repolarınkiler "<repo>/" önekiyle
+   * (workspace planı bütün yolları repo adıyla yazar; çalışma kopyası adıyla "wt-<repo>/" yazılanlar da düzeltilir).
+   */
+  const selfName = path.basename(root);
+  const localizeTasks = <T extends { files: string[] }>(ts: T[]): T[] =>
+    ts.map((t) => ({ ...t, files: t.files.map((f) => f.replace(/^wt-([\w.-]+)\//, "$1/").replace(new RegExp(`^${selfName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "")) }));
+  /** Kırılımın doğrulamasında yazılabilir yollar: ana repo + ilgili repoların "<repo>/" önekli tavanları */
+  const breakdownEditPaths = () => [...cfg.paths.edit, ...cfg.related.flatMap((r) => (r.edit.length ? r.edit : ["**"]).map((e) => `${r.name}/${e}`))];
   /** Plandaki kırılımın hataları (kırılım yoksa ya da tek görevse boş) */
   const breakdownErrors = (): string[] => {
     const plan = fs.existsSync(files.plan) ? readText(files.plan) : "";
     const tasks = parseBreakdown(plan);
     if (!tasks || tasks.length < 2) return [];
-    return validateBreakdown(tasks, planAks(plan), cfg.paths.edit);
+    return validateBreakdown(localizeTasks(tasks), planAks(plan), breakdownEditPaths());
   };
 
   // Aynı görevin önceki bir çalıştırmasında yazılmış plan varsa analizi boşa harcama
@@ -1076,9 +1092,19 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       onPosted: (urls) => void (summary.questionsUrl = urls[0]),
     });
 
-  const prev = opts.planApproval && (opts.reviewPlan || opts.confirm) ? findPreviousPlan(cfg, root, summary.taskKey!, id, summary.taskHash) : undefined;
+  const preset = opts.presetPlan;
+  const prev = !preset && opts.planApproval && (opts.reviewPlan || opts.confirm) ? findPreviousPlan(cfg, root, summary.taskKey!, id, summary.taskHash) : undefined;
   let reused = false;
-  if (prev) {
+  if (preset) {
+    // workspace'te analiz edildi, sorular cevaplandı ve plan onaylandı
+    fs.writeFileSync(files.plan, preset.plan);
+    if (preset.answers) fs.writeFileSync(path.join(runRoot, "answers.md"), preset.answers);
+    summary.planReviewed = preset.reviewed;
+    summary.planFeedback = preset.feedback ?? [];
+    summary.questions = preset.questions ?? [];
+    summary.workspace = preset.workspace;
+    log.ok(`Plan workspace'te onaylandı${preset.workspace ? ` (${path.basename(preset.workspace.dir)} · ${preset.workspace.runId})` : ""}; analiz tekrarlanmıyor.`);
+  } else if (prev) {
     fs.copyFileSync(prev.plan, files.plan);
     // önceki çalıştırmada açık sorulara verilen cevaplar da taşınır
     const prevAnswers = path.join(path.dirname(prev.plan), "answers.md");
@@ -1093,16 +1119,16 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     await runAnalist();
     log.ok("Plan hazır, kod değişmedi.");
   }
-  await resolveQuestions();
+  if (!preset) await resolveQuestions();
 
-  if (opts.planApproval) {
+  if (opts.planApproval && !preset) {
     summary.planReviewed = true;
     for (let round = 1; ; round++) {
       const planText = readText(files.plan);
       if (PLAN_SMELLS.test(planText)) log.warn("Plan rollerle çelişen talimat içeriyor (commit/push ya da dış skill). Developer bunları uygulayamaz.");
       log.info("\n──── PLAN" + (round > 1 ? ` (${round}. sürüm)` : reused ? " (önceki çalıştırmadan)" : "") + " ────\n" + planText + "\n──────────────");
       if (ceilings.length) {
-        const sc = resolveScope(planText, ceilings);
+        const sc = resolveScope(planText, ceilings, [selfName]);
         log.info(describeScope(sc, ceilings));
         for (const w of sc.warnings) log.warn(w);
       }
@@ -1144,7 +1170,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
 
   // ───────────── görevin repo kapsamı ─────────────
   if (ceilings.length) {
-    const sc = resolveScope(readText(files.plan), ceilings);
+    const sc = resolveScope(readText(files.plan), ceilings, [selfName]);
     applyScope(sc.edit);
     summary.scope = { fromPlan: sc.fromPlan, edit: sc.edit };
     if (!opts.planApproval) for (const w of sc.warnings) log.warn(w);
@@ -1156,9 +1182,10 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   // ───────────── iş kırılımı ─────────────
   {
     const plan = readText(files.plan);
-    const tasks = parseBreakdown(plan);
+    const parsed = parseBreakdown(plan);
+    const tasks = parsed && localizeTasks(parsed);
     if (usesBreakdown(tasks)) {
-      const errs = validateBreakdown(tasks, planAks(plan), cfg.paths.edit);
+      const errs = validateBreakdown(tasks, planAks(plan), breakdownEditPaths());
       if (errs.length) log.warn(`İş kırılımı kurallara uymadığı için kullanılmıyor; iş tek parça geliştirilecek:\n${errs.map((e) => `  - ${e}`).join("\n")}`);
       else {
         summary.breakdown = { tasks: orderTasks(tasks).map((t) => ({ ...t, status: "pending" as const })), points: totalPoints(tasks) };

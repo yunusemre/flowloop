@@ -156,10 +156,12 @@ test("ui: projelerin olduğu üst klasör verilirse flowloop kurulu repoların h
   fs.renameSync(b, path.join(parent, "grup", "b-repo"));
   fs.mkdirSync(path.join(parent, "kurulu-degil", ".git"), { recursive: true });
   const r = addProjectsFrom(parent, home);
-  assert.deepEqual(r.added.map((p) => p.name).sort(), ["a-repo", "b-repo"]);
+  assert.deepEqual(r.added.filter((p) => !p.workspace).map((p) => p.name).sort(), ["a-repo", "b-repo"]);
+  assert.equal(r.added[0].workspace, true, "üst klasör workspace olarak da eklenir (ilk sırada)");
+  assert.equal(r.added[0].root, parent);
   assert.deepEqual(r.notReady, ["kurulu-degil"]);
-  assert.equal(addProjectsFrom(parent, home).added.length, 2, "tekrar eklemek çoğaltmaz");
-  assert.equal(readProjects(home).length, 2);
+  assert.equal(addProjectsFrom(parent, home).added.length, 3, "tekrar eklemek çoğaltmaz");
+  assert.equal(readProjects(home).length, 3);
 });
 
 test("ui: iki projeyi kapsayan iş — ikincisi 'değiştirir' seçilir, ikisinde de commit; o proje bu sırada meşgul", async () => {

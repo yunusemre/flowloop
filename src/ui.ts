@@ -29,6 +29,7 @@ import { redact } from "./redact.js";
 import { git } from "./git.js";
 import { resolveTaskInput, type Say } from "./tasks.js";
 import { fmtDuration } from "./timing.js";
+import { isWorkspace, resolveWorkspaceTask, runWorkspaceTask, workspaceDir, workspaceReadDeny, workspaceRepos, workspaceRuns } from "./workspace.js";
 
 /**
  * flowloop ui: yerel, küçük bir sohbet arayüzü.
@@ -47,7 +48,53 @@ export interface ProjectEntry {
   root: string;
   /** Bu projede son görevle birlikte seçilen diğer projeler (sonraki görevde hazır gelir) */
   companions?: { name: string; edit: boolean }[];
+  /** Workspace: projelerin durduğu üst klasör; görev proje seçmeden verilir, analist değişecek repoları seçer */
+  workspace?: boolean;
 }
+
+/** Workspace kaydı (zaten varsa o) */
+export function addWorkspace(dir: string, home = os.homedir()): ProjectEntry {
+  const root = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
+  if (!isWorkspace(root)) throw new FlowloopError(`${root} bir workspace değil (altında flowloop kurulu repo yok).`);
+  const list = readProjects(home);
+  const same = list.find((p) => path.resolve(p.root) === root);
+  if (same) {
+    if (!same.workspace) writeProjects(list.map((p) => (p === same ? { ...p, workspace: true } : p)), home);
+    return { ...same, workspace: true };
+  }
+  let name = path.basename(root);
+  for (let n = 2; list.some((p) => p.name === name); n++) name = `${path.basename(root)}-${n}`;
+  const entry: ProjectEntry = { name, root, workspace: true };
+  writeProjects([entry, ...list], home);
+  return entry;
+}
+
+/** Workspace işinin ana reposu (çalıştırma kimliğinden) */
+function workspacePrimaryRoot(dir: string, runId: string): string | undefined {
+  const r = workspaceRuns(dir).find((x) => x.primaryRunId === runId || x.id === runId);
+  return r?.primary ? workspaceRepos(dir).find((x) => x.name === r.primary)?.root : undefined;
+}
+
+/** Workspace'in geçmiş çalıştırmaları (arayüz listesi için) */
+export function workspaceRunList(dir: string): ReturnType<typeof projectRuns> {
+  return workspaceRuns(dir).map((r) => {
+    const root = r.primary ? workspaceRepos(dir).find((x) => x.name === r.primary)?.root : undefined;
+    const pr = root && r.primaryRunId ? projectRuns(root).find((x) => x.id === r.primaryRunId) : undefined;
+    return {
+      id: r.primaryRunId ?? r.id,
+      status: pr?.status ?? (r.status === "success" ? "success" : r.status === "failed" ? "failed" : "yarım"),
+      jiraKey: [r.jiraKey ?? path.basename(r.task, ".md"), r.scope?.length ? `(${r.scope.join(", ")})` : ""].filter(Boolean).join(" "),
+      branch: pr?.branch,
+      cost: (r.costUsd ?? 0) + (pr?.cost ?? 0),
+      startedAt: r.startedAt,
+      error: pr?.error ?? r.error,
+      batch: !r.primaryRunId, // analizde kaldıysa sürdürülecek geliştirme yok
+    };
+  });
+}
+
+/** Ajan ayarlarının okunduğu repo: workspace'te ilk repo */
+const configRoot = (p: ProjectEntry) => (p.workspace ? workspaceRepos(p.root)[0]?.root ?? p.root : p.root);
 
 export function projectsFile(home = os.homedir()): string {
   return path.join(home, ".flowloop", "projects.json");
@@ -112,6 +159,8 @@ export function addProjectsFrom(dir: string, home = os.homedir()): { added: Proj
   };
   walk(root, 1);
   if (!added.length && !notReady.length) throw new FlowloopError(`${root} altında git reposu bulunamadı.`);
+  // üst klasör: workspace olarak da eklenir (proje seçmeden görev; değişecek repoları analist seçer)
+  if (added.length) added.unshift(addWorkspace(root, home));
   return { added, notReady };
 }
 
@@ -338,6 +387,7 @@ export interface ChatRecord {
   agentSession?: string;
   runId?: string;
   interrupted?: boolean;
+  runProjectRoot?: string;
   companions: { name: string; edit: boolean }[];
   summary?: Session["summary"];
   messages: Message[];
@@ -384,6 +434,8 @@ export class Session {
   runId?: string;
   /** Arayüz kapanırken sürüyordu */
   interrupted?: boolean;
+  /** Çalıştırmanın ana reposu, sohbetin projesinden farklıysa (workspace: planın seçtiği ana repo) */
+  runProjectRoot?: string;
   status: "running" | "waiting" | "done" | "failed" = "running";
   /** task: plan → geliştirme → inceleme → teslim · ask: sadece okuyan ajanla soru-cevap */
   kind: "task" | "ask" = "task";
@@ -409,7 +461,7 @@ export class Session {
   toRecord(): ChatRecord {
     return {
       id: this.id, kind: this.kind, project: this.project.name, projectRoot: this.project.root, title: this.title, status: this.status, startedAt: this.startedAt,
-      costUsd: this.costUsd, agentSession: this.agentSession, runId: this.runId, interrupted: this.interrupted, companions: this.companions, summary: this.summary, messages: this.messages,
+      costUsd: this.costUsd, agentSession: this.agentSession, runId: this.runId, interrupted: this.interrupted, runProjectRoot: this.runProjectRoot, companions: this.companions, summary: this.summary, messages: this.messages,
     };
   }
 
@@ -422,6 +474,7 @@ export class Session {
     s.agentSession = rec.agentSession;
     s.runId = rec.runId;
     s.interrupted = rec.interrupted;
+    s.runProjectRoot = rec.runProjectRoot;
     s.companions = rec.companions ?? [];
     s.summary = rec.summary;
     s.messages = rec.messages;
@@ -734,7 +787,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       s.push("warn", s.kind === "ask" ? "Arayüz kapandığında cevap hazırlanıyordu; soruyu tekrar sorabilirsin." : "Arayüz kapandığında bu iş sürüyordu. Kaldığı yerden devam etmek için Devam et'e bas.");
     }
   }
-  const canResume = (s: Session) => s.kind === "task" && s.status !== "running" && s.status !== "waiting" && !!s.runId && runResumable(s.project.root, s.runId);
+  const canResume = (s: Session) => s.kind === "task" && s.status !== "running" && s.status !== "waiting" && !!s.runId && runResumable(s.runProjectRoot ?? s.project.root, s.runId);
   // kapanmış bir tarayıcı sekmesine yazmak süreci düşürmesin
   const safeWrite = (c: http.ServerResponse, line: string) => {
     if (c.destroyed || c.writableEnded) {
@@ -808,8 +861,10 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
     sessions.set(s.id, s);
     emit({ type: "session", session: s.id, data: { id: s.id, project: p.name, title: s.title, status: s.status } });
     void (async () => {
+      // önce cevap ve ilk olaylar tarayıcıya gitsin: hazırlıktaki komutlar (git fetch, kurulum) sunucuyu bir süre meşgul eder
+      await new Promise((r) => setTimeout(r, 250));
       try {
-        const r = (opts.createAgent ?? ((root: string) => createRunner(loadConfig(root))))(p.root);
+        const r = (opts.createAgent ?? ((root: string) => createRunner(loadConfig(root))))(configRoot(p));
         s.push("info", `Ajan: ${r.backend === "cursor" ? "Cursor CLI" : "Claude (Agent SDK)"} — ${r.reason}`);
         const onRunStarted = (id: string) => {
           s.runId = id;
@@ -837,8 +892,8 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
     s.push("user", question);
     emit({ type: "session", session: s.id, data: { id: s.id, kind: s.kind, project: s.project.name, title: s.title, status: s.status } });
     try {
-      const cfg = loadConfig(s.project.root);
-      const r = (opts.createAgent ?? ((root: string) => createRunner(loadConfig(root))))(s.project.root);
+      const cfg = loadConfig(configRoot(s.project));
+      const r = (opts.createAgent ?? ((root: string) => createRunner(loadConfig(root))))(configRoot(s.project));
       const runRoot = path.join(home, ".flowloop", "ask", s.id);
       fs.mkdirSync(runRoot, { recursive: true });
       const extraRoots = withProjects.map((q) => ({ name: q.name, root: q.root, readDeny: safeReadDeny(q.root) }));
@@ -853,7 +908,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
         cwd: s.project.root,
         runRoot,
         perms: { tools: ["Read", "Glob", "Grep"], read: ["**", ...withProjects.map((q) => `@${q.name}:**`)], edit: [], bash: [] },
-        policy: { repoRoot: s.project.root, runRoot, readDeny: cfg.paths.readDeny, forbiddenFlags: {}, extraRoots },
+        policy: { repoRoot: s.project.root, runRoot, readDeny: s.project.workspace ? workspaceReadDeny(workspaceRepos(s.project.root)) : cfg.paths.readDeny, forbiddenFlags: {}, extraRoots },
         model: cfg.roles.analist?.model || cfg.model || undefined,
         budgetUsd: cfg.budgets.analist,
         isolation: cfg.isolation,
@@ -879,20 +934,26 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
   const resumeIn = (p: ProjectEntry, id: string, existing?: Session) => {
     const chat = existing ?? [...sessions.values()].find((x) => x.kind === "task" && x.runId === id && x.project.root === p.root);
     if (chat && (chat.status === "running" || chat.status === "waiting")) throw new FlowloopError("Bu iş zaten sürüyor.");
-    const s = start(p, chat?.title ?? runTitle(p.root, id), (s, base) => {
+    // workspace: çalıştırma planın seçtiği ana repoda
+    const root = chat?.runProjectRoot ?? (p.workspace ? workspacePrimaryRoot(p.root, id) : p.root);
+    if (!root) throw new FlowloopError("Bu workspace işi analiz aşamasında durmuş; sürdürülecek bir geliştirme yok. Görevi yeniden başlat.");
+    const s = start(p, chat?.title ?? runTitle(root, id), (s, base) => {
       s.push("step", "Kaldığı yerden devam");
-      return resumeRun({ ...base, root: p.root, resume: id, taskFile: "" } as RunOptions & { resume: string });
-    }, recordedEditRoots(p.root, id), chat);
+      return resumeRun({ ...base, root, resume: id, taskFile: "" } as RunOptions & { resume: string });
+    }, [...(root !== p.root ? [root] : []), ...recordedEditRoots(root, id)], chat);
     s.runId = id;
+    if (root !== p.root) s.runProjectRoot = root;
     return s;
   };
   const openRun = (p: ProjectEntry, id: string) => {
     const chat = [...sessions.values()].find((x) => x.kind === "task" && x.runId === id && x.project.root === p.root);
     if (chat) return chat;
-    const r = readRun(p.root, id);
-    if (!r) throw new FlowloopError(`Çalıştırma bulunamadı: ${id}`);
-    const s = new Session(p, runTitle(p.root, id), emit);
+    const root = p.workspace ? workspacePrimaryRoot(p.root, id) : p.root;
+    const r = root ? readRun(root, id) : undefined;
+    if (!r || !root) throw new FlowloopError(`Çalıştırma bulunamadı: ${id}${p.workspace ? " (workspace işi analizde kalmış olabilir)" : ""}`);
+    const s = new Session(p, runTitle(root, id), emit);
     s.runId = id;
+    if (root !== p.root) s.runProjectRoot = root;
     s.startedAt = r.run.startedAt ? Date.parse(r.run.startedAt) || Date.now() : Date.now();
     s.costUsd = r.run.totalCostUsd ?? 0;
     sessions.set(s.id, s);
@@ -926,10 +987,13 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
     if (m === "GET" && url.pathname === "/api/state") {
       return send(res, 200, {
         projects: readProjects(home).map((p) => ({ ...p, busy: busy(p) })),
-        sessions: [...sessions.values()].map((s) => ({ ...s.view(canResume(s)), worktree: s.kind === "task" && s.runId ? runWorktree(s.project.root, s.runId) : undefined })),
+        sessions: [...sessions.values()].map((s) => ({ ...s.view(canResume(s)), worktree: s.kind === "task" && s.runId ? runWorktree(s.runProjectRoot ?? s.project.root, s.runId) : undefined })),
       });
     }
-    if (m === "GET" && parts[1] === "projects" && parts[3] === "runs") return send(res, 200, projectRuns(projectByName(decodeURIComponent(parts[2])).root));
+    if (m === "GET" && parts[1] === "projects" && parts[3] === "runs") {
+      const p = projectByName(decodeURIComponent(parts[2]));
+      return send(res, 200, p.workspace ? workspaceRunList(p.root) : projectRuns(p.root));
+    }
     if (m === "GET" && parts[1] === "projects" && parts[3] === "tasks") return send(res, 200, projectTasks(projectByName(decodeURIComponent(parts[2])).root));
     if (m === "POST" && url.pathname === "/api/projects") {
       const b = await readBody(req);
@@ -949,6 +1013,32 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       let inputs = text.split(/[\s,]+/).filter(Boolean);
       if (!inputs.every(isTaskRef)) inputs = [writeRequestTask(p.root, text, str(b.context, 20000))];
       if (inputs.length > 20) throw new FlowloopError("En fazla 20 görev.");
+      // workspace: proje seçilmez; analist workspace'teki repoları okuyup değişecekleri seçer
+      if (p.workspace) {
+        if (inputs.length > 1) throw new FlowloopError("Workspace'te şimdilik tek görev çalıştırılır (toplu çalışma bir proje klasöründe).");
+        const s = start(p, inputs[0], async (s, base) => {
+          const file = await resolveWorkspaceTask(p.root, inputs[0], s.say(), b.refresh === true);
+          s.rename(taskTitle(p.root, file) ?? s.title);
+          return runWorkspaceTask({
+            ...base,
+            dir: p.root,
+            taskFile: file,
+            planApproval: b.approvePlan !== false,
+            noPush: b.noPush === true,
+            onScope: (repos) => {
+              const roots = repos.map((r) => r.root);
+              for (const r of roots) {
+                const other = active().find((x) => x !== s && (x.project.root === r || x.editRoots.includes(r) || x.runProjectRoot === r));
+                if (other) throw new FlowloopError(`${path.basename(r)} şu an başka bir çalıştırmada (${other.title}) değiştiriliyor; o bitince görevi yeniden başlat.`);
+              }
+              s.editRoots = roots;
+              s.runProjectRoot = roots[0];
+              s.push("info", `Değişecek repolar: ${repos.map((r, i) => `${r.name}${i === 0 ? " (ana)" : ""}`).join(", ")}`);
+            },
+          });
+        });
+        return send(res, 200, { session: s.id });
+      }
       // birlikte çalışılacak diğer kayıtlı projeler: okur ya da değiştirir (yetki sınırı o projenin kendi flowloop.yaml'ı)
       const picked: { name: string; edit: boolean }[] = (Array.isArray(b.related) ? b.related : [])
         .filter((x: any) => x && typeof x.name === "string" && x.name !== p.name)
@@ -998,7 +1088,16 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       // süren bir çalıştırmanın klasörü silinmesin
       if (busy(p)) throw new FlowloopError(`${p.name} projesinde süren bir çalıştırma var; bitince sil.`);
       const id = str(b.id, 300);
-      const out = deleteRun(p.root, id);
+      let out: { removed: string; keptBranches: string[] };
+      if (p.workspace) {
+        // workspace işi: geliştirme ana repoda (varsa), analiz kaydı workspace'te
+        if (!/^[\w.-]+$/.test(id)) throw new FlowloopError("Geçersiz çalıştırma.");
+        const wr = workspaceRuns(p.root).find((x) => x.primaryRunId === id || x.id === id);
+        const root = workspacePrimaryRoot(p.root, id);
+        if (root && busy({ name: path.basename(root), root })) throw new FlowloopError(`${path.basename(root)} projesinde süren bir çalıştırma var; bitince sil.`);
+        out = root && wr?.primaryRunId ? deleteRun(root, wr.primaryRunId) : { removed: id, keptBranches: [] };
+        if (wr) fs.rmSync(path.join(workspaceDir(p.root), "runs", wr.id), { recursive: true, force: true });
+      } else out = deleteRun(p.root, id);
       for (const s of [...sessions.values()]) if (s.runId === id && s.project.root === p.root) forget(s);
       return send(res, 200, out);
     }

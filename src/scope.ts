@@ -62,7 +62,7 @@ export function parseRepoScope(plan: string): Map<string, boolean> | undefined {
  * - Bölüm varsa: sadece "yazılabilir" denen VE tavanı boş olmayan repolar yazılabilir;
  *   listede olmayan ya da okunamayan satırlar salt okunur sayılır (güvenli varsayılan).
  */
-export function resolveScope(plan: string, repos: ScopeRepo[]): ResolvedScope {
+export function resolveScope(plan: string, repos: ScopeRepo[], selfNames: string[] = []): ResolvedScope {
   const edit: Record<string, string[]> = {};
   const warnings: string[] = [];
   const parsed = parseRepoScope(plan);
@@ -73,7 +73,7 @@ export function resolveScope(plan: string, repos: ScopeRepo[]): ResolvedScope {
     return { fromPlan: false, edit, warnings };
   }
   const known = new Set(repos.map((r) => r.name));
-  for (const name of parsed.keys()) if (!known.has(name) && !/^(ana|main)/i.test(name)) warnings.push(`Repo kapsamı: "${name}" tanımlı bir ilgili repo değil; yok sayıldı.`);
+  for (const name of parsed.keys()) if (!known.has(name) && !selfNames.includes(name) && !/^(ana|main)/i.test(name)) warnings.push(`Repo kapsamı: "${name}" tanımlı bir ilgili repo değil; yok sayıldı.`);
   for (const r of repos) {
     const want = parsed.get(r.name) === true;
     if (want && !r.ceiling.length) warnings.push(`Repo kapsamı: ${r.name} için yazma istendi ama flowloop.yaml izin vermiyor (sadece okunur); tavan aşılamaz.`);

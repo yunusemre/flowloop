@@ -127,12 +127,33 @@ async function ensureServer(): Promise<UiState> {
 }
 
 /** Açık çalışma alanındaki flowloop kurulu klasörler projeye eklenir; ilki seçili gelir */
+/** Altında (iki seviyeye kadar) flowloop kurulu bir repo olan klasör: workspace (sunucu ilk sıraya workspace kaydını koyar) */
+function isWorkspaceDir(dir: string): boolean {
+  const skip = new Set(["node_modules", ".git", "bin", "obj", "dist", "build"]);
+  const look = (d: string, depth: number): boolean => {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    return entries.some((e) => {
+      if (!e.isDirectory() || e.name.startsWith(".") || skip.has(e.name)) return false;
+      const sub = path.join(d, e.name);
+      if (fs.existsSync(path.join(sub, CONFIG_FILE))) return true;
+      return depth < 2 && !fs.existsSync(path.join(sub, ".git")) && look(sub, depth + 1);
+    });
+  };
+  return look(dir, 1);
+}
+
 async function registerWorkspace(st: UiState): Promise<string | undefined> {
   let first: string | undefined;
   const active = vscode.window.activeTextEditor ? vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri) : undefined;
   const folders = [...(active ? [active] : []), ...(vscode.workspace.workspaceFolders ?? []).filter((f) => f !== active)];
   for (const f of folders) {
-    if (f.uri.scheme !== "file" || !fs.existsSync(path.join(f.uri.fsPath, CONFIG_FILE))) continue;
+    // flowloop kurulu bir repo ya da altında flowloop kurulu repolar olan bir workspace klasörü
+    if (f.uri.scheme !== "file" || !(fs.existsSync(path.join(f.uri.fsPath, CONFIG_FILE)) || isWorkspaceDir(f.uri.fsPath))) continue;
     try {
       const r = await api<{ added: { name: string }[] }>(st, "POST", "/api/projects", { path: f.uri.fsPath });
       first ??= r.added[0]?.name;
@@ -176,14 +197,17 @@ async function openPanel(ctx: vscode.ExtensionContext): Promise<void> {
   startPolling();
 }
 
-async function onMessage(m: { type?: string; path?: string; line?: number; roots?: string[]; text?: string }): Promise<void> {
+async function onMessage(m: { type?: string; path?: string; line?: number; roots?: string[]; text?: string; via?: string }): Promise<void> {
   // pano: panelin iç çerçevesi panoya doğrudan erişemez; VS Code'un panosu kullanılır
   if (m?.type === "flowloop:clipboard-write" && typeof m.text === "string") {
     await vscode.env.clipboard.writeText(m.text.slice(0, 5_000_000));
+    out.appendLine(`pano: kopyalandı (${m.text.length} karakter, ${m.via ?? "kısayol"})`);
     return;
   }
   if (m?.type === "flowloop:clipboard-read") {
-    void panel?.webview.postMessage({ type: "flowloop:paste", text: await vscode.env.clipboard.readText() });
+    const text = await vscode.env.clipboard.readText();
+    out.appendLine(`pano: yapıştırma istendi (${text.length} karakter, ${m.via ?? "kısayol"})`);
+    void panel?.webview.postMessage({ type: "flowloop:paste", text });
     return;
   }
   if (m?.type !== "flowloop:open" || typeof m.path !== "string") return;
