@@ -16,6 +16,9 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
   - Sunucu: `?embed=vscode` ile açılan sayfa sadece VS Code panelinde çerçevelenebilir; durum çubuğu için hafif `/api/status` ucu.
 
 ### Düzeltme
+- **VS Code panelinde kopyala/yapıştır çalışmıyordu.** VS Code `Cmd+C`, `Cmd+V`, `Cmd+X` ve `Cmd+A`'yı panelin dış çerçevesine uyguluyordu; flowloop sayfası iç çerçevede olduğu için hiçbiri çalışmıyordu (cevaptaki "Kopyala" düğmesi de). Artık sayfa bunları kendisi yapıyor, pano VS Code'un panosu üzerinden geçiyor. Eklenti 0.1.1.
+- **VS Code panelinde geçmiş çalıştırma silinmiyordu, proje kayıttan çıkarılamıyordu.** Onay için tarayıcının `confirm()` penceresi kullanılıyordu; VS Code panelleri açılır pencereye izin vermediği için hiç sormadan "hayır" dönüyordu. Artık onay sayfanın içinde soruluyor (Enter onaylar, Esc vazgeçer).
+- Arayüzde **Sohbetler** ve **Geçmiş çalıştırmalar** en çok 200px yükseklikte; fazlası kendi içinde kayar.
 - **Bütçe dolunca "ek bütçe" sorulmadan duruyordu** (`Reached maximum budget`). Claude SDK'nın yeni sürümü bütçe dolunca sonuç yerine hata döndürüyor; flowloop bunu artık bütçe dolması olarak tanıyor, ek bütçe soruyor ve ajan aynı oturumdan devam ediyor.
 - **Plan yorumunda ya da açık sorulardan sonra analist birkaç sentlik bütçeyle başlıyordu.** Analistin bütçesi aynı işteki bütün analist çağrılarınca paylaşılıyordu; ilk plan çoğunu harcayınca sonraki çağrı yarıda kalıyordu. Artık her analist çağrısı en az bütçenin yarısını alır (toplam bütçe yine sınırdır).
 

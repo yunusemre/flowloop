@@ -176,7 +176,16 @@ async function openPanel(ctx: vscode.ExtensionContext): Promise<void> {
   startPolling();
 }
 
-async function onMessage(m: { type?: string; path?: string; line?: number; roots?: string[] }): Promise<void> {
+async function onMessage(m: { type?: string; path?: string; line?: number; roots?: string[]; text?: string }): Promise<void> {
+  // pano: panelin iç çerçevesi panoya doğrudan erişemez; VS Code'un panosu kullanılır
+  if (m?.type === "flowloop:clipboard-write" && typeof m.text === "string") {
+    await vscode.env.clipboard.writeText(m.text.slice(0, 5_000_000));
+    return;
+  }
+  if (m?.type === "flowloop:clipboard-read") {
+    void panel?.webview.postMessage({ type: "flowloop:paste", text: await vscode.env.clipboard.readText() });
+    return;
+  }
   if (m?.type !== "flowloop:open" || typeof m.path !== "string") return;
   const candidates = path.isAbsolute(m.path)
     ? [m.path]
