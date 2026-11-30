@@ -202,6 +202,10 @@
   .err-bar.info { background: var(--accent-soft); color: var(--accent); }
   .conn { font-size: 12px; color: var(--muted); }
   .conn.off { color: var(--err); }
+  /* panelde proje özeti: workspace'in repoları; bir işte değiştirilen repo vurgulu */
+  .repo-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+  .repo-chip { font-size: 11px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+  .repo-chip.busy { border-color: var(--accent); color: var(--accent); }
   /* onay kutusu (tarayıcının confirm() penceresi VS Code panelinde açılmıyor) */
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 100; }
   .modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; max-width: 460px; width: calc(100% - 40px); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
@@ -216,7 +220,7 @@
 <aside>
   <header><b>flowloop</b><span class="conn" id="conn">●</span></header>
   <div class="side-scroll">
-    <div class="side-title"><span>Projeler</span><button class="small" id="addProjectBtn" title="Proje ekle">+ Ekle</button></div>
+    <div class="side-title"><span id="projectsTitle">Projeler</span><button class="small" id="addProjectBtn" title="Proje ekle">+ Ekle</button></div>
     <div class="add-project" id="addProject">
       <input type="text" id="projectPath" placeholder="Proje ya da projelerin olduğu klasör, ör. ~/Desktop/WORK">
       <div class="actions"><button class="small primary" id="addProjectSave">Ekle</button><button class="small" id="addProjectCancel">Vazgeç</button></div>
@@ -371,14 +375,29 @@
   }
 
   // ───── kenar çubuğu ─────
+  /** VS Code panelinde proje listesi tek satıra iner: seçili workspace/proje; "Değiştir" ile liste açılır */
+  const compactProjects = () => EMBED && !S.showProjects && !!S.projects.find((p) => p.name === S.selectedProject);
+  function renderCompactProject(P) {
+    const p = S.projects.find((x) => x.name === S.selectedProject);
+    const repos = (p.repos || []).map((r) => el("span", { class: "repo-chip" + (r.busy ? " busy" : ""), title: r.busy ? "bir işte değiştiriliyor" : "" }, r.name));
+    P.replaceChildren(el("div", { class: "item active compact", title: p.root },
+      el("span", { class: "dot" + (p.busy ? " running" : "") }),
+      el("span", { class: "grow" }, p.name, el("div", { class: "sub" }, p.workspace ? (repos.length ? "" : "workspace") : "proje"), repos.length ? el("div", { class: "repo-chips" }, ...repos) : null),
+      el("button", { class: "small", title: "Başka bir workspace ya da proje seç", onclick: (e) => { e.stopPropagation(); S.showProjects = true; renderSide(); } }, "Değiştir")));
+  }
   function renderSide() {
     const P = $("projects");
-    P.replaceChildren(...S.projects.map((p) =>
+    const compact = compactProjects();
+    $("projectsTitle").textContent = compact ? (S.projects.find((p) => p.name === S.selectedProject)?.workspace ? "Workspace" : "Proje") : "Projeler";
+    $("addProjectBtn").style.display = compact ? "none" : "";
+    if (compact) { $("addProject").classList.remove("open"); renderCompactProject(P); }
+    else P.replaceChildren(...S.projects.map((p) =>
       el("div", { class: "item" + (p.name === S.selectedProject ? " active" : ""), title: p.root, onclick: () => selectProject(p.name) },
         el("span", { class: "dot" + (p.busy ? " running" : "") }),
         el("span", { class: "grow" }, p.name, p.workspace ? el("div", { class: "sub" }, "workspace · değişecek repoları analist seçer") : null),
         el("button", { class: "small", title: "Kayıttan çıkar (dosyalara dokunmaz)", onclick: (e) => { e.stopPropagation(); removeProject(p.name); } }, "×"))));
-    if (!S.projects.length) P.append(el("div", { class: "item sub" }, "Proje yok. + Ekle ile flowloop kurulu bir klasör ekle."));
+    if (!compact && !S.projects.length) P.append(el("div", { class: "item sub" }, "Proje yok. + Ekle ile flowloop kurulu bir klasör ekle."));
+    if (!compact && EMBED && S.showProjects && S.selectedProject) P.append(el("div", { class: "item sub", style: "cursor:pointer", onclick: () => { S.showProjects = false; renderSide(); } }, "Kapat"));
     const list = [...S.sessions.values()].sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
     $("sessions").replaceChildren(...list.map((s) =>
       el("div", { class: "item" + (s.id === S.selectedSession ? " active" : ""), onclick: () => selectSession(s.id) },
@@ -393,7 +412,7 @@
         r.status !== "success" && !r.batch && !busyProject() ? el("button", { class: "small", title: "Kaldığı yerden devam et", onclick: (e) => { e.stopPropagation(); resume(r.id); } }, "Devam") : null,
         !busyProject() ? el("button", { class: "small danger", title: "Çalıştırmayı sil (çalışma kopyası ve kayıt; commit'li branch'ler korunur)", onclick: (e) => { e.stopPropagation(); deleteRun(r); } }, "Sil") : null)));
     if (S.selectedProject && !runs.length) $("runs").append(el("div", { class: "item sub" }, "Kayıt yok."));
-    $("projectLabel").textContent = S.selectedProject ? `Proje: ${S.selectedProject}` : "Önce bir proje seç";
+    $("projectLabel").textContent = S.selectedProject ? `${isWs() ? "Workspace" : "Proje"}: ${S.selectedProject}` : "Önce bir proje seç";
     renderRelPicker();
     renderComposer();
   }
@@ -459,6 +478,7 @@
       S.rel = saved ? new Map(Object.entries(saved)) : new Map((S.projects.find((p) => p.name === name)?.companions || []).map((c) => [c.name, c.edit ? "edit" : "read"]));
     }
     S.selectedProject = name;
+    S.showProjects = false; // panelde seçim yapınca liste tekrar tek satıra iner
     prefs.project = name;
     savePrefs();
     renderSide();
@@ -609,7 +629,7 @@
       isWs() ? el("p", {}, "Bu bir workspace: proje seçmene gerek yok. Analist içindeki repoların hepsini okur, planda hangilerinin değişeceğini yazar; planı onaylayınca sadece o repolarda branch açılır.") : null,
       el("p", {}, S.mode === "ask"
         ? "Kod hakkında soru sor: ajan seçili projeleri (ve \"Birlikte\" seçtiklerini) okur, cevaplar; hiçbir şey değiştirmez. Cevabı beğenirsen tek tıkla işe çevirirsin."
-        : "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: IDT-1 IDT-2"),
+        : isWs() ? "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir." : "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: IDT-1 IDT-2"),
       tasks.length ? el("div", { class: "tasks" },
         el("div", { class: "sys" }, "Son görevler — tıkla, kutuya yazılsın:"),
         ...tasks.slice(0, 6).map((t) => el("div", { class: "t", onclick: () => { $("taskInput").value = t.key || t.file; $("taskInput").focus(); } },
