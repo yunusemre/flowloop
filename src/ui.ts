@@ -986,7 +986,8 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
     }
     if (m === "GET" && url.pathname === "/api/state") {
       return send(res, 200, {
-        projects: readProjects(home).map((p) => ({ ...p, busy: busy(p) })),
+        // workspace: içindeki repolar ve hangisinin bir işte değiştirildiği (panelin özet satırı için)
+        projects: readProjects(home).map((p) => ({ ...p, busy: busy(p), repos: p.workspace ? workspaceRepos(p.root).map((r) => ({ name: r.name, busy: busy({ name: r.name, root: r.root }) })) : undefined })),
         sessions: [...sessions.values()].map((s) => ({ ...s.view(canResume(s)), worktree: s.kind === "task" && s.runId ? runWorktree(s.runProjectRoot ?? s.project.root, s.runId) : undefined })),
       });
     }
