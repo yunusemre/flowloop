@@ -6,6 +6,15 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.18.0 — 2026-11-30
+
+### Yeni
+- **Workspace: proje seçmeden görev.** Projelerin durduğu üst klasör workspace olur; görev ona verilir. Analist workspace'teki bütün repoları sadece okuyarak plan yazar ve "Repo kapsamı"nda hangi repoların değişeceğini seçer. Plan onaylanınca kapsamın ilk reposu ana repo olur, diğer yazılabilir repolar ilgili repo olarak eklenir; geliştirme, kontroller, inceleme ve commit her reponun kendi `flowloop.yaml`'ıyla yürür. Salt okunur repolarda branch açılmaz.
+  - Terminal: workspace klasöründe `flowloop run IDT-123`. Arayüz: üst klasör eklenince workspace olarak da eklenir ("Birlikte" seçimi gerekmez). Eklenti (0.2.0): açık klasör workspace ise onu seçer.
+  - Workspace kaydı `<workspace>/.flowloop/` altında (görevler, planlar, kapsam); isteğe bağlı `workspace.yaml` (analiz bütçesi, sorular, Jira, model). Repoların gizli dosya kuralları workspace analizinde de geçerli.
+  - Plan onaylanınca değişecek repolar meşgul sayılır; sohbet ve "Kaldığı yerden devam et" ana repodaki çalıştırmayı kullanır; Soru modu bütün repoları okur.
+  - İş kırılımında dosya yolları repo adıyla yazılabilir (`backend/src/a.ts`); ilgili repoların yolları da doğrulanır.
+
 ## 1.17.0 — 2026-11-19
 
 ### Yeni
@@ -16,9 +25,10 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
   - Sunucu: `?embed=vscode` ile açılan sayfa sadece VS Code panelinde çerçevelenebilir; durum çubuğu için hafif `/api/status` ucu.
 
 ### Düzeltme
-- **VS Code panelinde kopyala/yapıştır çalışmıyordu.** VS Code `Cmd+C`, `Cmd+V`, `Cmd+X` ve `Cmd+A`'yı panelin dış çerçevesine uyguluyordu; flowloop sayfası iç çerçevede olduğu için hiçbiri çalışmıyordu (cevaptaki "Kopyala" düğmesi de). Artık sayfa bunları kendisi yapıyor, pano VS Code'un panosu üzerinden geçiyor. Eklenti 0.1.1.
+- **VS Code panelinde kopyala/yapıştır çalışmıyordu.** VS Code `Cmd+C`, `Cmd+V`, `Cmd+X` ve `Cmd+A`'yı panelin dış çerçevesine uyguluyordu; flowloop sayfası iç çerçevede olduğu için hiçbiri çalışmıyordu (cevaptaki "Kopyala" düğmesi de). Artık hem tuşlar hem de VS Code'un menüden çalıştırdığı kopyala/kes/yapıştır komutları sayfaya iletiliyor (macOS'ta VS Code bu kısayolları menüsünde yakalıyor); pano VS Code'un panosu üzerinden geçiyor, aynı yapıştırma iki kez uygulanmıyor. Pano işlemleri "flowloop: Kaydı göster"e yazılır. Eklenti 0.1.2.
 - **VS Code panelinde geçmiş çalıştırma silinmiyordu, proje kayıttan çıkarılamıyordu.** Onay için tarayıcının `confirm()` penceresi kullanılıyordu; VS Code panelleri açılır pencereye izin vermediği için hiç sormadan "hayır" dönüyordu. Artık onay sayfanın içinde soruluyor (Enter onaylar, Esc vazgeçer).
 - Arayüzde **Sohbetler** ve **Geçmiş çalıştırmalar** en çok 200px yükseklikte; fazlası kendi içinde kayar.
+- **Görev başlatınca panel bekliyormuş gibi görünüyordu.** Ajanlar çalışmadan önceki hazırlıkta (Jira'dan çekme, git fetch, bağımlılık kurulumu) artık dönen bir gösterge ve canlı süre görünür; sohbet sunucuyu beklemeden hemen açılır, düğme "Başlatılıyor…" olur.
 - **Bütçe dolunca "ek bütçe" sorulmadan duruyordu** (`Reached maximum budget`). Claude SDK'nın yeni sürümü bütçe dolunca sonuç yerine hata döndürüyor; flowloop bunu artık bütçe dolması olarak tanıyor, ek bütçe soruyor ve ajan aynı oturumdan devam ediyor.
 - **Plan yorumunda ya da açık sorulardan sonra analist birkaç sentlik bütçeyle başlıyordu.** Analistin bütçesi aynı işteki bütün analist çağrılarınca paylaşılıyordu; ilk plan çoğunu harcayınca sonraki çağrı yarıda kalıyordu. Artık her analist çağrısı en az bütçenin yarısını alır (toplam bütçe yine sınırdır).
 

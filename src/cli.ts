@@ -26,6 +26,7 @@ import { PACKAGE_ROOT, loadRoles } from "./roles.js";
 import { JIRA_KEY, JiraError, epicChildren, fetchIssue, issueToTask } from "./jira.js";
 import { BATCH_FILE, BATCH_PREFIX, runBatch, type BatchState } from "./batch.js";
 import { openerCommand, readText } from "./platform.js";
+import { isWorkspace, resolveWorkspaceTask, runWorkspaceTask, workspaceRepos } from "./workspace.js";
 import { addProject, readUiState, startUi, uiAlive, uiStateFile, uiToken, uiUrl, writeUiState, type UiState } from "./ui.js";
 import { ensureJiraTask as ensureJiraTaskFor, type Say } from "./tasks.js";
 
@@ -511,7 +512,7 @@ function mapLegacyFlags(args: string[]): string[] {
   });
 }
 
-async function cmdRun(root: string, args: string[]): Promise<number> {
+async function cmdRun(root: string, args: string[], mode: { workspace?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args: mapLegacyFlags(args),
     allowPositionals: true,
@@ -546,6 +547,7 @@ async function cmdRun(root: string, args: string[]): Promise<number> {
     for (const k of kids) if (!inputs.includes(k.key)) inputs.push(k.key);
   }
   if (!inputs.length) throw new FlowloopError("Kullanım: flowloop run <görev.md | JIRA-123> [JIRA-124 …]  ya da  flowloop run --epic JIRA-100");
+  if (mode.workspace) return runInWorkspace(root, inputs, values, qm);
   const files: string[] = [];
   for (const arg of inputs) {
     const link = parseJiraLink(arg); // https://sirket.atlassian.net/browse/PROJ-1234 de verilebilir
@@ -562,27 +564,7 @@ async function cmdRun(root: string, args: string[]): Promise<number> {
     return /^[eEyY]$/.test(a.trim());
   };
   if (values["approve-plan"] && !values["dry-run"] && !process.stdin.isTTY) throw new FlowloopError("--approve-plan etkileşimli bir terminal ister.");
-  const reviewPlan = async (_plan: string, ctx: { round: number; reused: boolean }): Promise<PlanDecision> => {
-    const options = [
-      "  [e] Onayla, geliştirmeye geç",
-      "  [y] Yorum yaz — analist yorumunu değerlendirip planı güncellesin",
-      ...(ctx.reused ? ["  [b] Bu planı kullanma, baştan analiz et"] : []),
-      "  [h] İptal (plan saklanır; görevi yeniden çalıştırınca bu plandan devam edilir)",
-    ];
-    for (;;) {
-      console.log(color.bold("\nPlan uygun mu?") + "\n" + options.join("\n"));
-      const a = (await ask(`Seçimin [e/y${ctx.reused ? "/b" : ""}/h]: `)).trim().toLowerCase();
-      if (a === "e" || a === "evet") return { action: "approve" };
-      if (a === "y" || a === "yorum") {
-        const comment = await readComment();
-        if (comment.trim()) return { action: "revise", comment };
-        console.log(color.yellow("Yorum boş; tekrar seç."));
-        continue;
-      }
-      if (a === "b" && ctx.reused) return { action: "restart" };
-      if (a === "h" || a === "hayır" || a === "hayir" || a === "iptal") return { action: "cancel" };
-    }
-  };
+  const reviewPlan = reviewPlanPrompt;
   const r = pickRunner(root, values.agent, values["dry-run"]);
   if (files.length > 1) {
     const st = await runBatch({
@@ -638,6 +620,60 @@ async function cmdRun(root: string, args: string[]): Promise<number> {
   });
   if (s.status === "dry-run") return 0;
   printDone(root, s, log);
+  return 0;
+}
+
+/** Terminalde plan onayı */
+async function reviewPlanPrompt(_plan: string, ctx: { round: number; reused: boolean }): Promise<PlanDecision> {
+  const options = [
+    "  [e] Onayla, geliştirmeye geç",
+    "  [y] Yorum yaz — analist yorumunu değerlendirip planı güncellesin",
+    ...(ctx.reused ? ["  [b] Bu planı kullanma, baştan analiz et"] : []),
+    "  [h] İptal (plan saklanır; görevi yeniden çalıştırınca bu plandan devam edilir)",
+  ];
+  for (;;) {
+    console.log(color.bold("\nPlan uygun mu?") + "\n" + options.join("\n"));
+    const a = (await ask(`Seçimin [e/y${ctx.reused ? "/b" : ""}/h]: `)).trim().toLowerCase();
+    if (a === "e" || a === "evet") return { action: "approve" };
+    if (a === "y" || a === "yorum") {
+      const comment = await readComment();
+      if (comment.trim()) return { action: "revise", comment };
+      console.log(color.yellow("Yorum boş; tekrar seç."));
+      continue;
+    }
+    if (a === "b" && ctx.reused) return { action: "restart" };
+    if (a === "h" || a === "hayır" || a === "hayir" || a === "iptal") return { action: "cancel" };
+  }
+}
+
+/** Workspace'te tek görev: analiz ve plan onayı workspace'te, geliştirme planın seçtiği repolarda */
+async function runInWorkspace(dir: string, inputs: string[], values: Record<string, unknown>, qm: string | undefined): Promise<number> {
+  if (inputs.length > 1 || values.epic) throw new FlowloopError("Workspace'te şimdilik tek görev çalıştırılır (toplu çalışma ve --epic bir proje klasöründe).");
+  const repos = workspaceRepos(dir);
+  console.log(color.dim(`Workspace: ${path.basename(dir)} · ${repos.map((r) => r.name).join(", ")}`));
+  const say = { info: (m: string) => console.log(color.dim(m)), ok: (m: string) => console.log(color.green(m)), warn: (m: string) => console.log(color.yellow(m)) };
+  const taskFile = await resolveWorkspaceTask(dir, inputs[0], say, values.refresh === true);
+  const log = consoleLogger(values.verbose === true);
+  const r = pickRunner(repos[0].root, values.agent as string | undefined, false);
+  const tty = process.stdin.isTTY;
+  if (values["approve-plan"] && !tty) throw new FlowloopError("--approve-plan etkileşimli bir terminal ister.");
+  const s = await runWorkspaceTask({
+    dir,
+    taskFile,
+    planApproval: values["approve-plan"] === true,
+    noPush: values["no-push"] === true,
+    agent: r.runner,
+    backend: r.backend,
+    log,
+    reviewPlan: tty ? reviewPlanPrompt : undefined,
+    answerQuestions: tty ? answerQuestionsPrompt : undefined,
+    questionsMode: qm as "ask" | "jira" | "assume" | undefined,
+    reviewScope: tty ? reviewScopePrompt : undefined,
+    reviewChanges: !values["skip-review"] && tty ? reviewChangesPrompt : undefined,
+    triage: !values["skip-review"] && tty ? triagePrompt : undefined,
+    extendBudget: tty ? extendBudgetPrompt : undefined,
+  });
+  printDone(s.runDir ? path.dirname(s.runDir) : dir, s, log);
   return 0;
 }
 
@@ -762,6 +798,10 @@ async function main(): Promise<number> {
   if (cmd === "run" || cmd === "check" || cmd === "init") {
     const notice = updateNotice();
     if (notice) console.log(color.yellow(`! ${notice}`));
+  }
+  // workspace: projelerin durduğu üst klasörde (kendisi git deposu değil) "flowloop run" → proje seçmeden
+  if (cmd === "run" && git(["rev-parse", "--is-inside-work-tree"], process.cwd()).code !== 0 && isWorkspace(process.cwd())) {
+    return cmdRun(process.cwd(), rest, { workspace: true });
   }
   const root = repoRoot();
   const migrated = migrateLegacyProject(root);

@@ -475,6 +475,37 @@ Soru sadece etkileşimli bir terminalde sorulur. Sormadan commit'lemek için `--
 - **flowloop'un eklediği kısım:** varsayımlar, incelenmesi önerilenler, projede önceden var olan sorunlar (varsa), branch, commit'ler, PR bağlantısı.
 - **İmza:** "Claude ile hazırlandı", kullanılan modeller ve işi başlatan kişi. Commit'lerdeki `Co-Authored-By: Claude` satırı da işi kimin yaptığını gösterir.
 
+## Workspace: proje seçmeden çalışmak
+
+Projelerin durduğu üst klasör (ör. `~/Desktop/WORK/KG`) bir **workspace**'tir. İçindeki flowloop kurulu repolar (iki seviyeye kadar) workspace'in parçasıdır. Görevi workspace'e verirsin; hangi repoların değişeceğine analist karar verir, sen planla birlikte onaylarsın.
+
+- **Başlatmak:**
+  - Terminalde: workspace klasöründe `flowloop run IDT-123 --approve-plan`.
+  - Sohbet arayüzünde: **+ Ekle** ile üst klasörü ekle. Repolarla birlikte workspace de listenin başına eklenir; onu seçip görevi yaz.
+  - VS Code / Cursor'da: üst klasörü aç; eklenti onu workspace olarak seçer.
+  - "Birlikte" seçimi workspace'te yoktur.
+- **Akış:**
+  1. **Analiz:** analist workspace'teki repoların hepsini sadece okuyarak plan yazar. Plandaki bütün dosya yolları repo adıyla başlar (`backend/src/a.ts`). "## Repo kapsamı"nda her repo için "yazılabilir" ya da "salt okunur" yazar.
+  2. **Onay:** açık sorular ve plan onayı workspace'te olur. Plan onayında değişecek repolar ayrıca yazılır.
+  3. **Geliştirme:** kapsamın ilk yazılabilir reposu işin **ana reposudur**: branch, çalışma kopyası, kontroller ve çalıştırma kaydı orada açılır. Diğer yazılabilir repolar ilgili repo olarak eklenir; her biri ayrı branch, commit ve PR olur. Salt okunur repolarda branch açılmaz.
+  4. **Bitiş:** inceleme, değişiklik onayı, commit ve Jira yorumu bildiğin gibi. Jira'ya tek yorum düşer.
+- **Yetki sınırı** her reponun kendi `flowloop.yaml`'ıdır: developer bir repoda en fazla o reponun `paths.edit` yollarına yazar. Repoların `readDeny` kuralları workspace'te de geçerlidir; analist hiçbir reponun gizli dosyasını okuyamaz.
+- **Workspace kaydı** `<workspace>/.flowloop/` altında durur:
+  - `tasks/`: görev dosyaları
+  - `runs/<id>/`: görev, plan, cevaplar, kapsam ve ana repodaki çalıştırmanın kimliği
+  - `workspace.yaml`: isteğe bağlı ayarlar
+- **İsteğe bağlı ayarlar** (`workspace.yaml`):
+  ```yaml
+  budgets: { analist: 2 }      # workspace analizinin bütçesi (USD)
+  questions: ask               # ask | jira | assume
+  jira: { baseUrl: "" }        # boşsa ilk reponun Jira adresi
+  model: ""                    # boşsa ilk reponun ayarı
+  ```
+- **Sürdürme:** yarım kalan iş ana repodaki çalıştırmadan sürer (sohbette **Kaldığı yerden devam et**, ya da ana repoda `flowloop resume <id>`). Analiz aşamasında kalan iş sürdürülemez; görevi yeniden başlatırsın.
+- **Aynı anda:** bir repo aynı anda tek bir işte değiştirilir. Workspace işi plan onaylanınca değişecek repoları meşgul sayar; o repolardan biri başka bir işte değişiyorsa iş durur.
+- **Şimdilik:** workspace'te toplu çalışma (`IDT-1 IDT-2`, `--epic`) yok; onlar bir proje klasöründe çalışır.
+- **Soru modu** workspace'te bütün repoları okuyarak cevaplar.
+
 ## Birbirine bağımlı projeler
 
 Bir projede çalışırken başka bir repoya da bakmak ya da onu da değiştirmek gerekebilir (ör. bir job üzerinde çalışırken backend'deki API'yi değiştirmek). Bu repoları projenin `.flowloop/flowloop.yaml` dosyasına `related` olarak eklersin:
