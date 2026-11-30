@@ -13,6 +13,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
   - Terminal: workspace klasöründe `flowloop run IDT-123`. Arayüz: üst klasör eklenince workspace olarak da eklenir ("Birlikte" seçimi gerekmez). Eklenti (0.2.0): açık klasör workspace ise onu seçer.
   - Workspace kaydı `<workspace>/.flowloop/` altında (görevler, planlar, kapsam); isteğe bağlı `workspace.yaml` (analiz bütçesi, sorular, Jira, model). Repoların gizli dosya kuralları workspace analizinde de geçerli.
   - Plan onaylanınca değişecek repolar meşgul sayılır; sohbet ve "Kaldığı yerden devam et" ana repodaki çalıştırmayı kullanır; Soru modu bütün repoları okur.
+  - Eklenti 0.3.0: soldaki etkinlik çubuğunda **flowloop** ikonu; tıklayınca panel açılır, yan görünümde süren ve cevabını bekleyen işler.
   - VS Code panelinde proje listesi tek satıra iner: seçili workspace ve repoları (bir işte değiştirilen repo vurgulu); **Değiştir** ile liste açılır. Tarayıcıda liste olduğu gibi.
   - İş kırılımında dosya yolları repo adıyla yazılabilir (`backend/src/a.ts`); ilgili repoların yolları da doğrulanır.
 
