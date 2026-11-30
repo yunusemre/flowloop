@@ -43,6 +43,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
   statusItem.text = "$(hubot) flowloop";
   statusItem.tooltip = "flowloop panelini aç";
   statusItem.show();
+  // etkinlik çubuğundaki flowloop ikonu: süren işler; ikona tıklayınca panel açılır
+  const tree = vscode.window.createTreeView("flowloop.sessions", { treeDataProvider: sessionsView });
+  tree.onDidChangeVisibility((e) => {
+    if (e.visible && !panel) void openPanel(ctx);
+  }, null, ctx.subscriptions);
+  ctx.subscriptions.push(tree);
   ctx.subscriptions.push(
     out,
     statusItem,
@@ -251,7 +257,34 @@ function startPolling(): void {
   timer = setInterval(tick, 3000);
 }
 
+/** Yan görünüm: süren ve cevap bekleyen işler; tıklayınca panel */
+class SessionsView implements vscode.TreeDataProvider<Status["sessions"][number]> {
+  private items: Status["sessions"] = [];
+  private emitter = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.emitter.event;
+  set(items: Status["sessions"]): void {
+    const key = (x: Status["sessions"]) => x.map((i) => `${i.id}:${i.status}:${i.step ?? ""}`).join("|");
+    if (key(items) === key(this.items)) return;
+    this.items = items;
+    this.emitter.fire();
+  }
+  getChildren(): Status["sessions"] {
+    return this.items;
+  }
+  getTreeItem(x: Status["sessions"][number]): vscode.TreeItem {
+    const it = new vscode.TreeItem(x.title);
+    const step = x.step ? x.step.replace(/^\d\/\d\s+/, "").split(/\s{2,}/)[0] : "";
+    it.description = x.status === "waiting" ? "cevabın bekleniyor" : step || (x.kind === "ask" ? "cevaplıyor" : "sürüyor");
+    it.tooltip = `${x.project} · ${x.title}`;
+    it.iconPath = new vscode.ThemeIcon(x.status === "waiting" ? "bell" : "sync~spin", x.status === "waiting" ? new vscode.ThemeColor("charts.yellow") : undefined);
+    it.command = { command: "flowloop.open", title: "Paneli aç" };
+    return it;
+  }
+}
+const sessionsView = new SessionsView();
+
 function render(s: Status | undefined): void {
+  sessionsView.set(s?.sessions ?? []);
   if (!s) {
     statusItem.text = "$(hubot) flowloop";
     statusItem.tooltip = "flowloop panelini aç (arayüz çalışmıyorsa başlatılır)";

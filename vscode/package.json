@@ -2,19 +2,38 @@
   "name": "flowloop-vscode",
   "displayName": "flowloop",
   "description": "flowloop sohbet arayüzü editörün içinde: görev başlat, planı onayla, ajanları izle; dosya adları editörde açılır.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "flowloop",
   "private": true,
   "license": "UNLICENSED",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./dist/extension.js",
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
-      { "command": "flowloop.open", "title": "Paneli aç", "category": "flowloop" },
-      { "command": "flowloop.openInBrowser", "title": "Arayüzü tarayıcıda aç", "category": "flowloop" },
-      { "command": "flowloop.showLog", "title": "Kaydı göster", "category": "flowloop" }
+      {
+        "command": "flowloop.open",
+        "title": "Paneli aç",
+        "category": "flowloop",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "flowloop.openInBrowser",
+        "title": "Arayüzü tarayıcıda aç",
+        "category": "flowloop"
+      },
+      {
+        "command": "flowloop.showLog",
+        "title": "Kaydı göster",
+        "category": "flowloop"
+      }
     ],
     "configuration": {
       "title": "flowloop",
@@ -25,6 +44,38 @@
           "description": "flowloop komutu (PATH'te değilse tam yolu, ör. ~/.flowloop/bin/flowloop). Arayüz çalışmıyorsa eklenti bununla arka planda başlatır."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "flowloop",
+          "title": "flowloop",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "flowloop": [
+        {
+          "id": "flowloop.sessions",
+          "name": "Süren işler"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "flowloop.sessions",
+        "contents": "Süren bir iş yok.\n[flowloop'u aç](command:flowloop.open)\nGörev başlatmak, plan onaylamak ve geçmiş çalıştırmalar panelde."
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "flowloop.open",
+          "when": "view == flowloop.sessions",
+          "group": "navigation"
+        }
+      ]
     }
   },
   "scripts": {

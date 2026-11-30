@@ -645,7 +645,7 @@ Tarayıcı açılır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru*
 Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: arka planda aynı `flowloop ui` sunucusu çalışır (çalışmıyorsa eklenti başlatır), terminal, tarayıcı ve eklenti aynı çalıştırmaları görür.
 
 - **Kurulum:** flowloop klasöründe `cd vscode && npm install && npm run package` → `flowloop-vscode.vsix`. VS Code ya da Cursor'da Extensions → `…` → **Install from VSIX…** (ya da `code --install-extension vscode/flowloop-vscode.vsix`, Cursor'da `cursor --install-extension …`).
-- **Açmak:** komut paletinde **flowloop: Paneli aç** ya da durum çubuğundaki **flowloop**'a tıkla. Panel editörün yanında açılır. Açık çalışma alanında flowloop kuruluysa proje olarak eklenir ve seçili gelir.
+- **Açmak:** soldaki etkinlik çubuğunda **flowloop** ikonuna, komut paletinde **flowloop: Paneli aç**'a ya da durum çubuğundaki **flowloop**'a tıkla. İkonun görünümünde süren ve cevabını bekleyen işler listelenir; birine tıklamak paneli açar. Panel editörün yanında açılır. Açık çalışma alanında flowloop kuruluysa proje olarak eklenir ve seçili gelir.
 - **Dosyalar:** sohbetteki dosya adlarına (`src/a.ts:42`, ajanın okuduğu ve yazdığı dosyalar) tıklayınca dosya yandaki sütunda o satırda açılır. Süren bir işte dosyanın çalışma kopyasındaki hâli açılır (ajanın değiştirdiği içerik).
 - **Tema:** panel VS Code temasının renklerini ve koyu/açık ayarını kullanır.
 - **Durum çubuğu:** süren iş ve adımı (`flowloop: IDT-22685 · GÖREV 2/3`); cevabın beklendiğinde uyarı rengi alır ve panel arkadaysa bildirim çıkar.
