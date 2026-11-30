@@ -39,9 +39,15 @@ function theme() {
   f.contentWindow.postMessage({ type: "flowloop:theme", dark, vars }, ORIGIN);
 }
 window.addEventListener("message", (e) => {
-  if (e.origin !== ORIGIN || e.source !== f.contentWindow) return;
-  if (e.data && e.data.type === "flowloop:ready") theme();
-  else if (e.data && e.data.type === "flowloop:open") vscode.postMessage(e.data);
+  const d = e.data || {};
+  // eklentiden gelen (iç çerçeveden değil): panodaki metin → sayfaya
+  if (e.source !== f.contentWindow) {
+    if (d.type === "flowloop:paste" && typeof d.text === "string") f.contentWindow.postMessage({ type: "flowloop:paste", text: d.text }, ORIGIN);
+    return;
+  }
+  if (e.origin !== ORIGIN) return;
+  if (d.type === "flowloop:ready") theme();
+  else if (d.type === "flowloop:open" || d.type === "flowloop:clipboard-write" || d.type === "flowloop:clipboard-read") vscode.postMessage(d);
 });
 new MutationObserver(theme).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 </script>

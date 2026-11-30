@@ -53,6 +53,8 @@
   aside { width: 280px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
   aside header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
   aside header b { font-size: 16px; }
+  /* sohbetler ve geçmiş çalıştırmalar: en çok 200px, fazlası kendi içinde kayar */
+  #sessions, #runs { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; }
   .side-scroll { overflow: auto; flex: 1; padding: 8px 0; }
   .side-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 10px 16px 4px; display: flex; justify-content: space-between; align-items: center; }
   .item { padding: 7px 16px; cursor: pointer; display: flex; gap: 8px; align-items: center; border-left: 3px solid transparent; }
@@ -195,6 +197,11 @@
   .err-bar.info { background: var(--accent-soft); color: var(--accent); }
   .conn { font-size: 12px; color: var(--muted); }
   .conn.off { color: var(--err); }
+  /* onay kutusu (tarayıcının confirm() penceresi VS Code panelinde açılmıyor) */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; max-width: 460px; width: calc(100% - 40px); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .modal p { margin: 0 0 14px; white-space: pre-wrap; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
   /* VS Code panelinde: dosya adları tıklanınca editörde açılır */
   body.embed .chat code.file, body.embed .tool.file { cursor: pointer; }
   body.embed .chat code.file:hover, body.embed .tool.file:hover .tool-arg { text-decoration: underline; color: var(--accent); }
@@ -260,6 +267,12 @@
   const EMBED = new URLSearchParams(location.search).get("embed") === "vscode";
   const EMBED_PROJECT = new URLSearchParams(location.search).get("project");
   if (EMBED) document.body.classList.add("embed");
+  /** Panoya yaz: VS Code panelinde eklenti üzerinden (iç çerçevenin pano erişimi yok) */
+  const copyText = (text) => {
+    if (!text) return;
+    if (EMBED) window.parent.postMessage({ type: "flowloop:clipboard-write", text: String(text) }, "*");
+    else navigator.clipboard?.writeText(String(text)).catch(() => {});
+  };
   const S = { mode: "task", ctx: null, projects: [], sessions: new Map(), selectedProject: null, selectedSession: null, runs: [], composing: true, open: new Map(), card: null, rel: new Map() };
   // seçimler sayfa yenilenince kaybolmasın: bu tarayıcıda saklanır (proje, sohbet, "Birlikte" seçimleri, seçenekler)
   const PREFS_KEY = "flowloop-ui-prefs";
@@ -458,13 +471,31 @@
     renderSide();
     renderMain(true);
   }
+  /** Sayfa içi onay: tarayıcının confirm() penceresi VS Code panelinde engelli (hiç sormadan "hayır" döner) */
+  function askConfirm(text, okLabel = "Tamam", danger = false) {
+    return new Promise((resolve) => {
+      const prev = document.activeElement;
+      const done = (v) => { document.removeEventListener("keydown", key, true); bg.remove(); prev?.focus?.(); resolve(v); };
+      const key = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      const ok = el("button", { class: danger ? "danger" : "primary", onclick: () => done(true) }, okLabel);
+      const bg = el("div", { class: "modal-bg", onclick: (e) => { if (e.target === bg) done(false); } },
+        el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("p", {}, text),
+          el("div", { class: "actions" }, el("button", { onclick: () => done(false) }, "Vazgeç"), ok)));
+      document.body.append(bg);
+      document.addEventListener("keydown", key, true);
+      ok.focus();
+    });
+  }
   async function removeProject(name) {
-    if (!confirm(`${name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)`)) return;
+    if (!(await askConfirm(`${name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)`, "Çıkar"))) return;
     try { await api("POST", "/api/projects/remove", { name }); await refresh(); } catch (e) { showError(e); }
   }
   async function deleteRun(r) {
     const what = r.status === "success" ? "Bu çalıştırmanın kaydı ve çalışma klasörü silinecek. Branch ve commit'ler kalır." : "Çalışma kopyası ve içindeki commit'lenmemiş değişiklikler silinecek; bu çalıştırma bir daha sürdürülemez. Commit'i olan branch'ler korunur.";
-    if (!confirm(`${r.jiraKey || r.id} silinsin mi?\n\n${what}`)) return;
+    if (!(await askConfirm(`${r.jiraKey || r.id} silinsin mi?\n\n${what}`, "Sil", true))) return;
     try {
       const res = await api("POST", "/api/runs/delete", { project: S.selectedProject, id: r.id });
       showInfo(`Silindi: ${r.jiraKey || r.id}${res.keptBranches.length ? `\nKorunan branch'ler (içinde commit var): ${res.keptBranches.join(", ")}` : ""}`);
@@ -633,7 +664,7 @@
         nodes.push(el("div", {}, avatarRow("analist", "Cevap"), el("div", { class: "msg answer", html: md(m.text) }),
           el("div", { class: "answer-actions" },
             el("button", { class: "small", title: "Bu soruyu ve cevabı not olarak alıp görev başlatma kutusuna geçer", onclick: () => toTask(q, m.text, s) }, "Bunu iş olarak başlat"),
-            el("button", { class: "small", onclick: () => navigator.clipboard?.writeText(m.text) }, "Kopyala"))));
+            el("button", { class: "small", onclick: () => copyText(m.text) }, "Kopyala"))));
       }
       else if (m.text.split("\n").length > 12) {
         const [first, ...rest] = m.text.replace(/^\n+/, "").split("\n");
@@ -991,6 +1022,47 @@
       for (const [k, v] of Object.entries(e.data.vars || {})) if (/^--[\w-]+$/.test(k) && typeof v === "string" && v) document.documentElement.style.setProperty(k, v);
     });
     window.parent.postMessage({ type: "flowloop:ready" }, "*");
+
+    // kopyala / kes / yapıştır / tümünü seç: VS Code bu kısayolları panelin dış çerçevesine uygular,
+    // flowloop sayfası iç çerçevede olduğu için hiçbiri çalışmaz. Sayfa kendisi yapar; pano eklentiden gelir.
+    const editable = (el) => el && ((el.tagName === "TEXTAREA") || (el.tagName === "INPUT" && /^(text|search|url|email|password|number|)$/i.test(el.type || "")));
+    let pasteTarget = null;
+    const insert = (el, text) => {
+      if (!editable(el) || el.readOnly || el.disabled) return;
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      el.setRangeText(text, start, end, "end");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    window.addEventListener("message", (e) => {
+      if (e.source !== window.parent || e.data?.type !== "flowloop:paste" || typeof e.data.text !== "string") return;
+      const el = pasteTarget;
+      pasteTarget = null;
+      if (el) { el.focus(); insert(el, e.data.text); }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (!["c", "x", "v", "a"].includes(k)) return;
+      const el = document.activeElement;
+      const inField = editable(el);
+      if (k === "c" || k === "x") {
+        const text = inField ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : String(window.getSelection() || "");
+        if (!text) return;
+        e.preventDefault();
+        copyText(text);
+        if (k === "x" && inField && !el.readOnly) insert(el, "");
+      } else if (k === "v") {
+        if (!inField) return;
+        e.preventDefault();
+        pasteTarget = el;
+        window.parent.postMessage({ type: "flowloop:clipboard-read" }, "*");
+      } else if (k === "a") {
+        e.preventDefault();
+        if (inField) el.select();
+        else { const r = document.createRange(); r.selectNodeContents($("chatInner")); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      }
+    }, true);
     // dosya adı: "src/a.ts", "src/a.ts:42", "/abs/yol/a.ts:10-20"
     const FILE = /^((?:\.{0,2}\/|\/)?[\w@.+\-]+(?:\/[\w@.+\-]+)*\.[A-Za-z0-9]+)(?::(\d+)(?:[-–]\d+)?)?$/;
     const markFiles = () => {

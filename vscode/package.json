@@ -2,7 +2,7 @@
   "name": "flowloop-vscode",
   "displayName": "flowloop",
   "description": "flowloop sohbet arayüzü editörün içinde: görev başlat, planı onayla, ajanları izle; dosya adları editörde açılır.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "flowloop",
   "private": true,
   "license": "UNLICENSED",
