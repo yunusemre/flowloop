@@ -1222,6 +1222,15 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
 }
 
 function doneText(s: RunSummary): string {
+  if (s.noCode) {
+    return [
+      `Bitti: kod değişikliği gerekmedi, developer çalışmadı.${s.noCode.reason ? ` ${s.noCode.reason}` : ""}`,
+      ...(s.noCode.manual.length ? ["", "Elle yapılacaklar:", ...s.noCode.manual.map((t) => `[ ] ${t}`), ""] : []),
+      ...(s.jiraCommentUrl ? [`Jira: ${s.jiraCommentUrl}`] : []),
+      ...(s.backend === "cursor" ? [] : [`$${s.totalCostUsd.toFixed(2)}`]),
+      ...s.warnings.map((w) => `! ${w}`),
+    ].join("\n");
+  }
   const lines = [`Bitti: ${s.commits.length} commit · ${s.branch}`];
   for (const c of s.commits) lines.push(`  ${c}`);
   if (s.pushed) lines.push(`Push: origin/${s.branch}`);

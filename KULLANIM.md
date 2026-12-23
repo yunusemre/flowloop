@@ -220,12 +220,14 @@ flowloop run PROJ-1234 --approve-plan -v
 
 Akış:
 
-1. **Görev:** Jira kaydı `.flowloop/tasks/PROJ-1234.md` dosyasına çekilir. Bu dosyayı düzenleyip tekrar çalıştırabilirsin; `--refresh` vermedikçe üzerine yazılmaz.
+1. **Görev:** Jira kaydı, en yeni 20 yorumuyla (flowloop'un yazdıkları dahil) `.flowloop/tasks/PROJ-1234.md` dosyasına çekilir. Sonradan yazılan yorumlar için `--refresh` gerekir. Bu dosyayı düzenleyip tekrar çalıştırabilirsin; `--refresh` vermedikçe üzerine yazılmaz.
 2. **Çalışma alanı:** base branch'ten temiz bir kopya (git worktree) açılır. Senin çalışma klasörüne hiç dokunulmaz.
 3. **Plan:** analist planı yazar. Görevde ürün kararı gerektiren belirsizlik varsa planın **Açık sorular** bölümüne yazar; flowloop bunları sana sorar ve cevaplar plana işlenmeden geliştirmeye geçmez (bkz. [Açık sorular](#açık-sorular)). `--approve-plan` verdiysen planı okursun; onaylayabilir, yorum yazıp güncelletebilir ya da iptal edebilirsin (bkz. [Plan onayı](#plan-onayı)).
+   Plan işin kod değişikliği gerektirmediğini söylüyorsa (ör. elle çalıştırılacak SQL) iş burada biter: developer çalışmaz, branch kalmaz, elle yapılacaklar ekranda ve Jira yorumunda listelenir. Katılmıyorsan plan onayında yorum yaz.
 4. **Geliştirme döngüsü** (en fazla 3 tur):
    - Developer kodu yazar.
    - flowloop değişen dosyaları formatlar ve otomatik kontrolleri çalıştırır: bu işin testleri, **yeni** tip hataları, **yeni** lint hataları. Projede zaten var olan hatalar sayılmaz.
+   - Sadece testler kırmızıysa developer bir kez düzeltmeyi dener; yine kırmızıysa iş durmaz, uyarıyla senin onayına gelir. Onaylayacak kimse yoksa (`--skip-review`, etkileşimsiz) durur.
    - Kontroller geçerse reviewer inceler. FAIL verirse geri bildirimi developer'a döner ve yeni tur başlar.
 5. **Senin onayın:** reviewer PASS verince iş **commit'lenmeden önce** sana gösterilir: değişen dosyalar, planın varsayımları ve **incelenmesi önerilenler** (reviewer'ın notları, developer'ın riskleri ve doğrulayamadıkları). Onaylayabilir, değişiklik isteyebilir ya da bekletebilirsin (bkz. [Değişiklik onayı](#değişiklik-onayı)).
 6. **Teslim:** onay verince committer commit'ler. Branch push'lanır, PR bağlantısı verilir ve Jira kaydına özet yorum düşer; varsayımlar ve incelenmesi önerilenler yorumda ayrı başlıklarla yer alır.

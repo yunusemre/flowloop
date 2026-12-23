@@ -1561,3 +1561,83 @@ test("bütçe: SDK bütçe dolunca hata fırlatırsa da ek bütçe sorulur ve ay
   const t = await runWithBudget(thrower, { role: "analist", budgetUsd: 0.05, log: silentLogger() } as unknown as AgentRequest, { totalSpentBefore: 0 });
   assert.equal(t.budgetExceeded, true);
 });
+
+test("kod değişikliği gerekmeyen iş: developer çalışmaz, başarıyla biter, branch kalmaz; Jira'ya elle yapılacaklar gider", async () => {
+  let posted = "";
+  const fetchFn = async (_url: string, init: any) => {
+    posted = JSON.parse(init.body).body;
+    return { ok: true, status: 201, json: async () => ({ id: "9" }), text: async () => "" };
+  };
+  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const agent = new FakeAgent({
+    ...good,
+    analist: (req) => void fs.writeFileSync(planFile(req), "# Plan\n## Kabul kriterleri\n- AK-1: metin değişir\n  Varsayım: eşleşme değerle\n\n## Kod değişikliği\nGerekmiyor: sadece veritabanı güncellenecek.\n- Yorumdaki SQL'i UAT'de çalıştır\n- Production'da çalıştır\n\n## Açık sorular\nYok\n"),
+  });
+  let asked = 0;
+  const s = await runTask({
+    root, taskFile: ".flowloop/tasks/ekspres.md", agent, log: silentLogger(), noFetch: true, planApproval: true,
+    reviewPlan: async () => (asked++, { action: "approve" }), jira: { fetchFn, email: "a", token: "t" },
+  });
+  assert.equal(asked, 1, "plan yine onaya sunulur");
+  assert.equal(s.status, "success");
+  assert.deepEqual(agent.calls.map((c) => c.role), ["analist"]);
+  assert.deepEqual(s.noCode!.manual, ["Yorumdaki SQL'i UAT'de çalıştır", "Production'da çalıştır"]);
+  assert.equal(gitOk(["branch", "--list"], root).trim(), "* main", "boş branch kalmaz");
+  assert.equal(gitOk(["worktree", "list"], root).split("\n").length, 1);
+  assert.match(posted, /h3\. Elle yapılacaklar\n\* \[ \] Yorumdaki SQL'i UAT'de çalıştır/);
+  assert.match(posted, /eşleşme değerle/);
+  assert.doesNotMatch(posted, /Merge öncesi|committer/);
+  const rec = JSON.parse(fs.readFileSync(path.join(s.runDir!, "run.json"), "utf8"));
+  assert.equal(rec.status, "success");
+  assert.equal(rec.jiraCommentUrl, s.jiraCommentUrl);
+});
+
+const redDev: Script = (req, n) => {
+  good.developer!(req, n);
+  W(req, "test/ekspres.test.js", 'import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("ekspres kirik", () => assert.equal(1, 2));\n');
+};
+
+test("testler kırmızı kalırsa iş durmaz: developer bir kez dener, sonra reviewer'a ve kullanıcı onayına uyarıyla gider", async () => {
+  let posted = "";
+  const fetchFn = async (_u: string, init: any) => ((posted = JSON.parse(init.body).body), { ok: true, status: 201, json: async () => ({ id: "9" }), text: async () => "" });
+  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const agent = new FakeAgent({ ...good, developer: redDev });
+  let info: ChangeReviewInfo | undefined;
+  const s = await runTask({
+    root, taskFile: ".flowloop/tasks/ekspres.md", agent, log: silentLogger(), noFetch: true, jira: { fetchFn, email: "a", token: "t" },
+    reviewChanges: async (i) => ((info = i), { action: "approve" }),
+  });
+  assert.equal(s.status, "success");
+  assert.deepEqual(agent.calls.map((c) => c.role), ["analist", "developer", "developer", "reviewer", "committer"]);
+  const rev = agent.calls.find((c) => c.role === "reviewer")!.prompt;
+  assert.match(rev, /## TESTLER KIRMIZI/);
+  assert.doesNotMatch(rev, /hepsi geçti/);
+  assert.match(info!.attention[0].text, /^Testler kırmızı/);
+  assert.match(posted, /testler KIRMIZI/);
+  assert.doesNotMatch(posted, /testleri yeşil/);
+});
+
+test("testler kırmızı ve onaylayacak kimse yoksa çalıştırma durur; commit atılmaz", async () => {
+  const { err, agent } = await run({ developer: redDev });
+  assert.match(err!, /3 turda onay alınamadı/);
+  assert.equal(agent.calls.filter((c) => c.role === "reviewer" || c.role === "committer").length, 0);
+});
+
+test("kırmızı testle duran iş sürdürülünce uyarıyla onaya gelir; düzelince uyarı kalkar", async () => {
+  const start = async () => {
+    const r = await run({ developer: redDev });
+    const work = path.join(r.root, "..", path.basename(r.root) + "-work");
+    return { root: r.root, id: fs.readdirSync(path.join(work, path.basename(r.root)))[0] };
+  };
+  for (const fixed of [false, true]) {
+    const { root, id } = await start();
+    let info: ChangeReviewInfo | undefined;
+    const s = await resumeRun({
+      root, resume: id, taskFile: "", agent: new FakeAgent({ ...good, developer: fixed ? good.developer! : redDev }), log: silentLogger(), noPush: true,
+      reviewChanges: async (i) => ((info = i), { action: "approve" }),
+    });
+    assert.equal(s.status, "success");
+    assert.equal(!!s.redTests, !fixed);
+    assert.equal(info!.attention.some((a) => /^Testler kırmızı/.test(a.text)), !fixed);
+  }
+});

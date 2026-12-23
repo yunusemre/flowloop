@@ -8,8 +8,16 @@ Değişiklikler henüz commit'lenmedi. `git status --porcelain` (yeni dosyalar `
 görünür, onları Read ile oku) ve `git diff` ile incele. Base: {{baseBranch}}
 Plan: `{{planFile}}` · Kurallar ve teknoloji: `{{rulesFile}}`
 
-Otomatik kontrollerin sonucu (flowloop çalıştırdı, hepsi geçti):
+Otomatik kontrollerin sonucu (flowloop çalıştırdı{{^redTests}}, hepsi geçti{{/redTests}}):
 {{checks}}
+{{#redTests}}
+
+## TESTLER KIRMIZI
+{{redTests}}
+Developer düzeltemedi; iş durdurulmadı, kullanıcı commit'ten önce karar verecek. Her kırmızı testin nedenini bul ve
+"İncelenmesi önerilenler"e yaz: bu işin kodu mu, testin kendisi mi, ortam mı, ilgisiz/kararsız bir test mi?
+Nedeni bu işin kodundaki gerçek bir hataysa FAIL ver. Değilse sadece test kırmızı diye FAIL verme.
+{{/redTests}}
 
 {{#delta}}
 ## BU BİR YENİDEN İNCELEME: onayladığın iş sonradan değişti

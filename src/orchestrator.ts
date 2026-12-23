@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import picomatch from "picomatch";
 import { runWithBudget, type AgentRequest, type AgentResult, type AgentRunner, type BudgetRequest, type Denial } from "./agent.js";
-import { ScopedChecks, renderReport, type CheckResult, type CheckRunner } from "./checks.js";
+import { ScopedChecks, onlyTestsRed, redTestsText, renderReport, type CheckResult, type CheckRunner } from "./checks.js";
 import { FLOWLOOP_DIR, jiraBaseUrl, loadConfig, mergeRelated, workDirFor, workDirsFor, type ExtraRelated } from "./config.js";
 import { changedExisting, changedPaths, diffAgainst, ensureHookHelpers, failureLines, fillFiles, git, gitOk, headSha, runConfigured, statusPorcelain, workingTreeHash } from "./git.js";
 import type { Logger } from "./log.js";
@@ -16,6 +16,7 @@ import { expandServerNames, loadMcpServers } from "./usermcp.js";
 import os from "node:os";
 import { extractLessons, parseVerdict } from "./verdict.js";
 import { postComment } from "./jira.js";
+import { parseNoCode, type NoCode } from "./nocode.js";
 import { remoteLinks, type RemoteLinks } from "./remote.js";
 import { RelatedRepo, type RelatedSummary } from "./related.js";
 import { findProjectDocs } from "./projectdocs.js";
@@ -73,7 +74,7 @@ export function buildJiraComment(aiSummary: string, s: RunSummary, links?: Remot
     ]),
     s.breakdown ? `- *İş kırılımı:* ${s.breakdown.tasks.length} görev · ${s.breakdown.points} puan, her görev ayrı commit` : "",
     s.batch ? `- *Toplu çalışma:* ${s.batch.index}/${s.batch.total} — aynı branch'te sırayla: ${s.batch.keys.join(", ")}` : "",
-    `- *Kontroller:* bu işin testleri yeşil, yeni tip/lint hatası yok, reviewer onayı ${s.iterations}. turda`,
+    `- *Kontroller:* ${s.redTests ? `⚠️ testler KIRMIZI (${s.redTests.replace(/\s*\n\s*/g, " ")})` : "bu işin testleri yeşil"}, yeni tip/lint hatası yok, reviewer onayı ${s.iterations}. turda`,
   ].filter(Boolean);
   void links;
   return [
@@ -87,6 +88,50 @@ export function buildJiraComment(aiSummary: string, s: RunSummary, links?: Remot
     "---",
     ...provenance(s),
   ].join("\n");
+}
+
+/** Kod değişikliği gerektirmeyen işin Jira yorumu */
+export function buildNoCodeComment(s: RunSummary): string {
+  const nc = s.noCode!;
+  return [
+    "## Kod değişikliği gerekmiyor",
+    nc.reason || "Analist bu iş için repoda değişecek bir dosya bulmadı.",
+    ...(nc.manual.length ? ["", "## Elle yapılacaklar", ...nc.manual.map((t) => `- [ ] ${t.replace(/\s*\n\s*/g, " ")}`)] : []),
+    ...noteSections(s),
+    "",
+    "_Bu adımları flowloop yapmadı; branch, commit ve PR yok._",
+    "",
+    "---",
+    ...provenance(s),
+  ].join("\n");
+}
+
+/** Kod değişikliği gerektirmeyen işi bitirir: özet dosyası, Jira yorumu ve ekrana elle yapılacaklar */
+export async function deliverNoCode(
+  s: RunSummary,
+  nc: NoCode,
+  o: { plan: string; summaryFile: string; jira?: string; jiraBase: string; comment: boolean; personal?: boolean; jiraOpts?: RunOptions["jira"]; log: Logger },
+): Promise<void> {
+  s.noCode = nc;
+  s.mainChanged = false;
+  s.assumptions = [
+    ...extractAssumptions(o.plan),
+    ...(s.questions ?? []).filter((q) => q.assumed).map((q) => `${q.id} cevaplanmadı (${q.text.replace(/\s*\n\s*/g, " ")}) → ${q.assumed}`),
+  ];
+  const body = buildNoCodeComment(s);
+  fs.writeFileSync(o.summaryFile, body);
+  o.log.ok(`Kod değişikliği gerekmiyor; developer çalıştırılmadı.${nc.reason ? ` ${nc.reason}` : ""}`);
+  if (nc.manual.length) o.log.info("Elle yapılacaklar:\n" + nc.manual.map((t) => `  [ ] ${t.replace(/\n/g, "\n      ")}`).join("\n"));
+  else o.log.warn("Plan elle yapılacak bir adım yazmadı; planı kontrol et.");
+  if (!o.jira || !o.comment || !o.jiraBase) return;
+  try {
+    s.jiraCommentUrl = await postComment(o.jira, o.jiraBase, body, { ...o.jiraOpts, personal: o.personal });
+    o.log.ok(`Jira'ya yorum eklendi: ${o.jira}`);
+  } catch (e) {
+    const w = `Jira yorumu eklenemedi: ${(e as Error).message}`;
+    s.warnings.push(w);
+    o.log.warn(w);
+  }
 }
 
 /** Yorumun altına: kim başlattı, hangi araç ve hangi modellerle yapıldı */
@@ -108,8 +153,8 @@ export function provenance(s: RunSummary): string[] {
       : `🤖 *Claude ile hazırlandı* — flowloop ${versions.flowloop} (Claude Agent SDK ${versions.sdk})`,
     `- *Modeller:* ${roles.length ? roles.join(" · ") : "bilinmiyor"}`,
     s.initiator ? `- *Başlatan:* ${s.initiator}` : "",
-    `- *Akış:* analist → developer ⇄ reviewer (${s.iterations} tur) → committer`,
-    "_Merge öncesi insan incelemesi (PR) gereklidir._",
+    s.noCode ? "- *Akış:* analist (kod değişikliği gerekmedi)" : `- *Akış:* analist → developer ⇄ reviewer (${s.iterations} tur) → committer`,
+    s.noCode ? "" : "_Merge öncesi insan incelemesi (PR) gereklidir._",
   ].filter(Boolean);
 }
 
@@ -337,6 +382,16 @@ export const MAX_SCOPE_REQUESTS = 3;
 
 export type PlanDecision = { action: "approve" } | { action: "revise"; comment: string } | { action: "cancel" } | { action: "restart" };
 
+/** Testler kaç turda kırmızı kalırsa iş durmak yerine uyarıyla kullanıcı onayına gider */
+export const RED_TEST_ROUNDS = 2;
+
+/** Kırmızı testler onay ekranında ve Jira yorumunda madde olarak görünür */
+const redTestItems = (s: RunSummary): AttentionItem[] =>
+  s.redTests ? [{ from: "reviewer", kind: "skipped", text: `Testler kırmızı, iş bu hâliyle onayına geldi: ${s.redTests}` }] : [];
+
+/** Plan onayında: onaylanırsa developer çalışmayacak */
+export const NO_CODE_NOTICE = "Plana göre bu iş kod değişikliği gerektirmiyor. Onaylarsan developer çalışmaz; iş elle yapılacaklar listesiyle biter. Kod gerekiyorsa yorum yaz.";
+
 /** Plan turunda en fazla kaç kez yorumla yenileme yapılır */
 export const MAX_PLAN_ROUNDS = 5;
 
@@ -371,6 +426,10 @@ export interface RunSummary {
   related?: RelatedSummary[];
   /** Ana repoda değişiklik var mı (sadece ilgili repoda değişiklik olabilir) */
   mainChanged?: boolean;
+  /** Testler kırmızıyken onaya gelen iş: hangi testler (yeşile dönünce silinir) */
+  redTests?: string;
+  /** İş kod değişikliği gerektirmiyor (plan böyle diyor): developer çalışmadı, adımlar elle yapılacak */
+  noCode?: NoCode;
   backend?: "claude" | "cursor";
   baseBranch?: string;
   baseRef?: string;
@@ -1132,6 +1191,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
         log.info(describeScope(sc, ceilings));
         for (const w of sc.warnings) log.warn(w);
       }
+      if (parseNoCode(planText)) log.warn(NO_CODE_NOTICE);
       const d: PlanDecision = opts.reviewPlan
         ? await opts.reviewPlan(planText, { round, reused })
         : (await opts.confirm?.("Plan uygun mu, geliştirmeye geçilsin mi?")) ? { action: "approve" } : { action: "cancel" };
@@ -1166,6 +1226,28 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       if (res.text.trim()) log.info("\nAnalist: " + res.text.trim().split("\n").slice(-8).join("\n"));
       await resolveQuestions();
     }
+  }
+
+  // ───────────── kod değişikliği gerekmeyen iş ─────────────
+  const noCode = parseNoCode(readText(files.plan));
+  if (noCode) {
+    const tDeliver = Date.now();
+    summary.status = "success";
+    git(["worktree", "remove", "--force", baseWt], root);
+    git(["worktree", "remove", "--force", wt], root);
+    // boş branch bırakma (toplu çalışmada önceki görevlerin branch'i silinmez)
+    if (!summary.batch?.continued) git(["branch", "-D", branch], root);
+    if (!summary.batch) summary.branch = undefined;
+    for (const r of related) r.removeWorktrees();
+    saveSummary();
+    await deliverNoCode(summary, noCode, {
+      plan: readText(files.plan), summaryFile: files.summary, jira, jiraBase, comment: cfg.jira.comment, personal: cfg.redact.personal, jiraOpts: opts.jira, log,
+    });
+    sw.add({ step: "elle yapılacaklar, Jira", kind: "deliver", ms: Date.now() - tDeliver });
+    saveSummary();
+    appendHistory(root, summary, now());
+    saveSummary();
+    return summary;
   }
 
   // ───────────── görevin repo kapsamı ─────────────
@@ -1259,7 +1341,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const earlierAttention: AttentionItem[] = [];
   const refreshNotes = () => {
     const cur = collectAttention(lastDevText, lastReviewerNote);
-    summary.attention = [...earlierAttention.filter((a) => !cur.some((c) => c.text === a.text)), ...cur];
+    summary.attention = [...redTestItems(summary), ...earlierAttention.filter((a) => !cur.some((c) => c.text === a.text)), ...cur];
     summary.assumptions = [
       ...extractAssumptions(readText(files.plan)),
       ...(summary.questions ?? []).filter((q) => q.assumed).map((q) => `${q.id} cevaplanmadı (${q.text.replace(/\s*\n\s*/g, " ")}) → ${q.assumed}`),
@@ -1270,6 +1352,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     let feedback = initialFeedback;
     let gelistirSpent = 0;
     let noChangeWarned = false;
+    let redRounds = 0;
     for (let i = 1; i <= cfg.maxIterations; i++) {
       turn++;
       summary.iterations = turn;
@@ -1316,7 +1399,13 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       // ortam sorunu (Docker kapalı vb.) kodla çözülmez: developer'a gönderip tur harcama, dur
       const envFail = results.find((r) => r.env);
       if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n  Kod değişiklikleri çalışma alanında duruyor; ortamı düzeltip devam etmek için: flowloop resume ${summary.id}`);
-      if (results.some((r) => r.status === "fail")) {
+      // kırmızı test işi öldürmez: developer bir kez düzeltmeyi dener, olmazsa kullanıcı onayında uyarı olur (onaylayacak kimse yoksa durur)
+      const red = onlyTestsRed(results);
+      if (red) redRounds++;
+      const passRed = red && !!opts.reviewChanges && (redRounds >= RED_TEST_ROUNDS || i === cfg.maxIterations);
+      summary.redTests = passRed ? redTestsText(results) : undefined;
+      if (passRed) log.warn(`Testler hâlâ kırmızı; iş durdurulmuyor, commit'ten önce sana sorulacak: ${summary.redTests}`);
+      if (!passRed && results.some((r) => r.status === "fail")) {
         feedback = `OTOMATİK KONTROLLER başarısız (reviewer'a gidilmedi). Sadece bu işle gelen sorunlar:\n${report}` + (userRequests ? `\n\n${userRequests}` : "");
         appendLessons(root, slug, results.filter((r) => r.status === "fail").map((r) => `❌ ${r.name}: ${r.summary}`), now());
         saveSummary();
@@ -1325,7 +1414,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
 
       const beforeReview = workingTreeHash(wt, X);
       const relatedBefore = related.map((r) => r.treeHash());
-      const r = await call(roles.reviewer, "gelistir", budget - gelistirSpent, { checks: report, userRequests, relatedChanges: relatedChanges(related), previousReview: prevReview ? clipReport(prevReview) : "" }, turn);
+      const r = await call(roles.reviewer, "gelistir", budget - gelistirSpent, { checks: report, redTests: summary.redTests ?? "", userRequests, relatedChanges: relatedChanges(related), previousReview: prevReview ? clipReport(prevReview) : "" }, turn);
       gelistirSpent += r.costUsd;
       if (workingTreeHash(wt, X) !== beforeReview) fail("Reviewer gerçek dosyaları değiştirdi! Rol ihlali.");
       if (related.some((x, k) => x.treeHash() !== relatedBefore[k])) fail("Reviewer ilgili repodaki dosyaları değiştirdi! Rol ihlali.");
@@ -1913,6 +2002,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     if (feedback) log.info("Son reviewer geri bildirimi developer'a gidiyor.");
     let devText = "";
     let devRounds = 0;
+    let redRounds = 0;
     assertScope("Developer");
     for (let round = 0; ; round++) {
       // developer hiçbir şey yazamadan yarıda kaldıysa (ör. bağlantı koptu) sürdürme onun turuyla başlar
@@ -1944,7 +2034,12 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
       const report = renderReport(results, { personal: cfg.redact.personal });
       const envFail = results.find((r) => r.env);
       if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n  Ortamı düzeltip tekrar: flowloop resume ${summary.id}`);
-      if (results.some((r) => r.status === "fail")) {
+      const red = onlyTestsRed(results);
+      if (red) redRounds++;
+      const passRed = red && !!opts.reviewChanges && (redRounds >= RED_TEST_ROUNDS || devRounds >= cfg.maxIterations);
+      summary.redTests = passRed ? redTestsText(results) : undefined;
+      if (passRed) log.warn(`Testler hâlâ kırmızı; iş durdurulmuyor, commit'ten önce sana sorulacak: ${summary.redTests}`);
+      if (!passRed && results.some((r) => r.status === "fail")) {
         feedback = `OTOMATİK KONTROLLER başarısız (reviewer'a gidilmedi). Sadece bu işle gelen sorunlar:\n${report}`;
         continue;
       }
@@ -1954,6 +2049,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
       const delta = deltaReview && devRounds === 0 ? deltaReview : "";
       const r = await call(roles.reviewer, "gelistir", Math.min(cfg.budgets.gelistir, cfg.budgets.total), {
         checks: report,
+        redTests: summary.redTests ?? "",
         relatedChanges: relatedChanges(related),
         delta,
         previousReview: !delta && prevReview ? clipReport(prevReview) : "",
@@ -1983,8 +2079,8 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
       log.ok("Reviewer PASS");
       summary.lastPassReport = r.text;
       summary.attention = devText
-        ? collectAttention(devText, r.text)
-        : [...collectAttention("", r.text), ...(summary.attention ?? []).filter((a) => a.from === "developer")];
+        ? [...redTestItems(summary), ...collectAttention(devText, r.text)]
+        : [...redTestItems(summary), ...collectAttention("", r.text), ...(summary.attention ?? []).filter((a) => a.from === "developer")];
       break;
     }
     approved = workingTreeHash(wt, X);

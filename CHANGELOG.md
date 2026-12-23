@@ -6,7 +6,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
-## 1.18.0 — 2026-11-30
+## 1.18.0 — 2026-12-23
 
 ### Yeni
 - **Workspace: proje seçmeden görev.** Projelerin durduğu üst klasör workspace olur; görev ona verilir. Analist workspace'teki bütün repoları sadece okuyarak plan yazar ve "Repo kapsamı"nda hangi repoların değişeceğini seçer. Plan onaylanınca kapsamın ilk reposu ana repo olur, diğer yazılabilir repolar ilgili repo olarak eklenir; geliştirme, kontroller, inceleme ve commit her reponun kendi `flowloop.yaml`'ıyla yürür. Salt okunur repolarda branch açılmaz.
@@ -16,6 +16,17 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
   - Eklenti 0.3.0: soldaki etkinlik çubuğunda **flowloop** ikonu; tıklayınca panel açılır, yan görünümde süren ve cevabını bekleyen işler.
   - VS Code panelinde proje listesi tek satıra iner: seçili workspace ve repoları (bir işte değiştirilen repo vurgulu); **Değiştir** ile liste açılır. Tarayıcıda liste olduğu gibi.
   - İş kırılımında dosya yolları repo adıyla yazılabilir (`backend/src/a.ts`); ilgili repoların yolları da doğrulanır.
+
+- **Kod değişikliği gerektirmeyen işler.** Analist işin hiçbir dosya değişikliği istemediğini görürse (ör. elle çalıştırılacak SQL) plana "## Kod değişikliği / Gerekmiyor" ve elle yapılacak adımları yazar. Developer çalışmaz; iş başarılı biter, branch kalmaz, adımlar ekranda ve Jira yorumunda kontrol listesi olarak yer alır. `--approve-plan` varsa onaydan önce ayrıca belirtilir. Tek görev, toplu çalışma ve workspace'te aynı. Önceden developer "Hiçbir dosya değişmedi" diye üç tur reddedilip çalıştırma başarısız oluyordu.
+
+### Değişiklik
+- **Kırmızı testler işi durdurmaz.** Tip, lint ve format temizken sadece testler kırmızıysa developer bir kez düzeltmeyi dener; hâlâ kırmızıysa (ya da son turdaysa) iş reviewer'a ve senin onayına uyarıyla gelir. Kırmızı testler onay ekranında ve Jira yorumunda açıkça yazılır. Commit onayını verecek kimse yoksa (`--skip-review`, etkileşimsiz çalıştırma) önceki gibi durur.
+- **Jira yorumları:** görev dosyasına en yeni 20 yorum alınır (önceden 5), flowloop'un yazdıkları dahil. Daha eskisi varsa görev dosyasında ve ekranda belirtilir; Jira kaydı yorumların hepsini vermezse en yeniler ayrıca çekilir.
+- **Analist yorumları açıkça değerlendirir:** çelişkide en yeni yorum geçerlidir; plandaki "Dikkate alınan yorumlar" bölümü her yorumun plana etkisini yazar.
+
+### Düzeltme
+- **Önceden kırık .NET testleri "bu işle geldi" sayılıyordu.** `dotnet test` çıktısındaki `[7 ms]` süreleri, xUnit zaman damgaları ve toplam satırı her koşuda değiştiği için base ile karşılaştırma hiç tutmuyordu.
+- **Test projesinin `.csproj`'u değişince bütün testler koşuyordu.** Filtre `.csproj` adından da üretiliyordu; artık değişen test kaynak dosyalarından üretilir.
 
 ## 1.17.0 — 2026-11-19
 

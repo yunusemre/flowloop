@@ -20,10 +20,13 @@ import { runWithBudget, type AgentRequest, type AgentRunner, type BudgetRequest 
 import { CONFIG_FILE, FLOWLOOP_DIR, jiraBaseUrl, loadConfig, parseJiraLink, type ExtraRelated } from "./config.js";
 import { postComment, JIRA_KEY } from "./jira.js";
 import type { Logger } from "./log.js";
+import { parseNoCode } from "./nocode.js";
 import { parseBreakdown, planAks, validateBreakdown } from "./breakdown.js";
 import {
   FlowloopError,
   MAX_PLAN_ROUNDS,
+  NO_CODE_NOTICE,
+  deliverNoCode,
   jiraKey,
   runTask,
   slugify,
@@ -266,6 +269,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
   };
   const readDeny = workspaceReadDeny(repos);
 
+  const models = new Set<string>();
   const analistOnce = async (feedback = "") => {
     const before = fs.existsSync(files.plan) ? readText(files.plan) : "";
     const budget = Math.max(analistBudget, wcfg.budgets.analist / 2);
@@ -286,6 +290,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
     };
     const res = await runWithBudget(opts.agent, req, { extendBudget: opts.extendBudget as ((b: BudgetRequest) => Promise<number>) | undefined, totalSpentBefore: rec.costUsd });
     rec.costUsd += res.costUsd;
+    res.models?.forEach((m) => models.add(m));
     analistBudget = Math.max(0.05, analistBudget - res.costUsd);
     log.info(`  analist: $${res.costUsd.toFixed(2)}`);
     if (!res.ok) fail(`analist hata ile bitti: ${res.error ?? "bilinmiyor"}`);
@@ -342,6 +347,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
       const planText = readText(files.plan);
       log.info("\n──── PLAN" + (round > 1 ? ` (${round}. sürüm)` : "") + " ────\n" + planText + "\n──────────────");
       log.info(describePlanScope(planText, repos));
+      if (parseNoCode(planText)) log.warn(NO_CODE_NOTICE);
       const d: PlanDecision = opts.reviewPlan
         ? await opts.reviewPlan(planText, { round, reused: false })
         : (await opts.confirm?.("Plan uygun mu, geliştirmeye geçilsin mi?")) ? { action: "approve" } : { action: "cancel" };
@@ -367,6 +373,25 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
 
   // kapsam: planın yazılabilir dediği repolar (plandaki sırayla); ilki ana repo
   const plan = readText(files.plan);
+
+  // kod değişikliği gerekmiyorsa hiçbir repoda çalışma açılmaz; iş elle yapılacaklar listesiyle biter
+  const noCode = parseNoCode(plan);
+  if (noCode) {
+    const s: RunSummary = {
+      status: "success", id, projectDocs: [], commits: [], totalCostUsd: rec.costUsd, iterations: 0, checks: [], denials: [], warnings: [],
+      phases: [{ phase: "analist", role: "analist", costUsd: rec.costUsd, models: [...models] }],
+      jiraKey: jira || undefined, backend: opts.backend ?? "claude", runDir: runRoot, planReviewed: reviewed, planFeedback: feedback, questions,
+      workspace: { dir, runId: id }, startedAt: rec.startedAt,
+    };
+    await deliverNoCode(s, noCode, {
+      plan, summaryFile: path.join(runRoot, "summary.md"), jira, jiraBase, comment: first.jira.comment, personal: first.redact.personal, jiraOpts: opts.jira, log,
+    });
+    s.finishedAt = now().toISOString();
+    rec.status = "success";
+    save();
+    return s;
+  }
+
   const scope = [...(parseRepoScope(plan) ?? new Map<string, boolean>())].filter(([, w]) => w).map(([n]) => n);
   const writable = scope.map((n) => repos.find((r) => r.name === n)).filter((r): r is WorkspaceRepo => !!r);
   if (!writable.length) fail(`Plan hiçbir repoyu yazılabilir yapmadı ("## Repo kapsamı" bölümünde en az bir repo "yazılabilir" olmalı). Plan: ${files.plan}`);
