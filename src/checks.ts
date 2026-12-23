@@ -165,12 +165,25 @@ export class ScopedChecks {
     const env = envCheck(r.stdout + "\n" + r.stderr);
     if (env) return env;
     // Base'de de aynı testler kırmızı mıydı?
-    const after = testFailures(normalize(r.stdout + "\n" + r.stderr, this.roots()));
+    const all = normalize(r.stdout + "\n" + r.stderr, this.roots());
+    const after = testFailures(all);
     let base: string[] = [];
-    if (baseFiles.length) {
-      const bf = fillFiles(cmd, baseFiles, this.baseWt);
-      const b = bf.trim() ? this.runner.run(bf, this.baseWt) : { code: 0, stdout: "", stderr: "" };
-      if (b.code !== 0) base = testFailures(normalize(b.stdout + "\n" + b.stderr, this.roots()));
+    let baseErrors: string[] = [];
+    // .NET filtresi ad parçasıyla eşleşir: yeni OrderTests, eski LegacyOrderTests'i de koşturur. Bu yüzden base'de aynı
+    // filtre çalışır (dosya base'de olmasa da); diğer koşucular olmayan dosyayı kabul etmediği için var olanlarla.
+    const bf = /\{\{testFilter\}\}/.test(cmd) ? filled : baseFiles.length ? fillFiles(cmd, baseFiles, this.baseWt) : "";
+    if (bf.trim()) {
+      const b = this.runner.run(bf, this.baseWt);
+      if (b.code !== 0) {
+        const out = normalize(b.stdout + "\n" + b.stderr, this.roots());
+        base = testFailures(out);
+        baseErrors = out.filter((l) => ISSUE.test(l));
+      }
+    }
+    // test projesi bu işten önce de derlenmiyordu: eski hata bu işi bloklamaz, ama test koşmadığı açıkça yazılır
+    const errors = all.filter((l) => ISSUE.test(l));
+    if (!after.length && errors.length && !newLines([...new Set(errors)], [...new Set(baseErrors)]).length) {
+      return { name: "testler", status: "skip", summary: "test projesi bu işten önce de derlenmiyor; bu işin testleri koşturulamadı — doğrulanmadı", details: clip([...new Set(errors)], 10) };
     }
     const fresh = newLines(after, base);
     if (fresh.length === 0 && after.length > 0 && !TEST_ABORTED.test(r.stdout + "\n" + r.stderr)) {

@@ -1,13 +1,36 @@
 # flowloop Kullanım Kılavuzu
 
-flowloop, bir Jira görevini dört rollü bir AI ekibine yaptırır ve sonucu push'lanmış bir branch, PR bağlantısı ve Jira yorumu olarak teslim eder. Merge her zaman insandadır.
+flowloop bir geliştirme görevini dört rollü bir AI ekibine yaptırır ve sonucu push'lanmış bir branch ile PR bağlantısı olarak teslim eder. Görev Jira'dan geldiyse kayda özet bir yorum da yazar. Merge her zaman insandadır.
+
+## Nereden başlamalı
+
+| Durumun | Oku |
+|---|---|
+| İlk kez kuruyorum | [1. Gereksinimler](#1-gereksinimler) → [2. Kurulum](#2-kurulum) → [3. Hesaplar](#3-hesap-bilgileri-flowloop-setup) → [4. Projeye eklemek](#4-bir-projeye-eklemek-proje-başına-bir-kez) → [5. Baştan sona ilk görev](#5-baştan-sona-ilk-görev) |
+| Jira kullanmıyorum | [Jira kullanmıyorsan](#jira-kullanmıyorsan) ve [Görevi dosyadan vermek](#görevi-dosyadan-vermek-jirasız) |
+| GitHub ya da GitLab kullanıyorum | [Push erişimi](#push-erişimi-github-gitlab-bitbucket) |
+| Projem Python, Go, Java… | [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
+| Terminal yerine tarayıcı ya da VS Code istiyorum | [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui) |
+| Bir şey çalışmadı | [13. Sorun giderme](#13-sorun-giderme) |
+| Kodum nereye gidiyor, güvenli mi | [14. Güvenlik ve veri](#14-güvenlik-ve-veri) |
+| Kaldırmak istiyorum | [Kaldırma](#kaldırma) |
+
+## Bölümler
+
+- **Başlangıç:** [1. Gereksinimler](#1-gereksinimler) · [2. Kurulum](#2-kurulum) · [3. Hesap bilgileri](#3-hesap-bilgileri-flowloop-setup) · [4. Bir projeye eklemek](#4-bir-projeye-eklemek-proje-başına-bir-kez) · [5. Baştan sona ilk görev](#5-baştan-sona-ilk-görev)
+- **Kullanım:** [6. Günlük kullanım](#6-günlük-kullanım) · [7. Workspace](#7-workspace-proje-seçmeden-çalışmak) · [8. Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler) · [9. Claude yerine Cursor](#9-claude-yerine-cursor) · [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui)
+- **Başvuru:** [11. Diğer komutlar](#11-diğer-komutlar) · [12. Ayarlar](#12-ayarlar-flowloopflowloopyaml) · [13. Sorun giderme](#13-sorun-giderme) · [14. Güvenlik ve veri](#14-güvenlik-ve-veri) · [15. Dosyalar ve kaldırma](#15-dosyalar-ve-kaldırma) · [16. Sık sorulanlar](#16-sık-sorulanlar) · [17. kgflow'dan geçiş](#17-kgflowdan-geçiş)
+
+## Nasıl çalışır
 
 ```
-Jira görevi ─► ANALİST ─► plan ─► DEVELOPER ─► otomatik kontroller ─► REVIEWER ─(PASS)─► SENİN ONAYIN ─► COMMITTER ─► push + Jira yorumu
-                 ▲           │          ▲                                    │
-                 └─ cevabın ─┘          └──────────── FAIL (geri bildirim) ◄─┘
-               (açık sorular varsa)
+Görev ─► ANALİST ─► plan ─► SENİN ONAYIN ─► DEVELOPER ─► otomatik kontroller ─► REVIEWER ─(PASS)─► SENİN ONAYIN ─► COMMITTER ─► push + PR bağlantısı
+            ▲         │                        ▲                                    │
+            └ cevabın ┘                        └──────── FAIL (geri bildirim) ◄─────┘
+       (açık sorular varsa)
 ```
+
+Plan onayı terminalde `--approve-plan` ile, tarayıcı arayüzünde varsayılan olarak gelir.
 
 | Rol | Ne yapar | Ne yapamaz |
 |---|---|---|
@@ -18,24 +41,35 @@ Jira görevi ─► ANALİST ─► plan ─► DEVELOPER ─► otomatik kontro
 
 Bu kurallar prompt'la değil kodla zorlanır: bir rol yetkisi dışında bir şey denerse işlem engellenir ve raporda görünür.
 
----
+**Kılavuzda geçen terimler**
+
+| Terim | Anlamı |
+|---|---|
+| Çalıştırma | Bir görevin baştan sona bir kez işlenmesi. Her birinin bir kimliği (`<id>`) vardır; `flowloop runs` listeler |
+| Base branch | İşin üzerine kurulduğu ana branch (ör. `main`) |
+| Çalışma kopyası (worktree) | Projenin, işin yapıldığı ayrı kopyası: `~/.flowloop/work/` altında. Kendi klasörün değişmez |
+| AK (kabul kriteri) | İşin bitmiş sayılması için sağlanması gereken ölçülebilir madde: AK-1, AK-2… |
+| Tur | Developer'ın bir kez yazıp kontrollerden ve reviewer'dan geçmesi. Varsayılan en fazla 3 |
+| PASS / FAIL | Reviewer'ın kararı: onay / geri gönderme |
+| Mutasyon testi | Kodu kopyada bilerek bozup testlerin bunu yakalayıp yakalamadığına bakmak |
 
 ## 1. Gereksinimler
 
-| Gereksinim | Not |
-|---|---|
-| macOS, Linux ya da Windows 10/11 | Windows için bkz. [Windows'ta kurulum](#windowsta-kurulum) |
-| **Node.js 20 veya üstü** | Yoksa kurulum betiği en güncel LTS sürümünü kurar |
-| git | macOS: `xcode-select --install` · Windows: Git for Windows (yoksa `install.ps1` kurar) |
-| Claude **ya da** Cursor erişimi | `flowloop setup` adım adım kurar (bkz. [Hesap bilgileri](#3-hesap-bilgileri-flowloop-setup)) |
-| Jira API token | `flowloop setup` sorar ve doğrular |
-| Bitbucket/GitHub push yetkisi | Branch'ler otomatik push'lanır |
+| Gereksinim | Zorunlu mu | Not |
+|---|---|---|
+| macOS, Linux ya da Windows 10/11 | Evet | Windows için bkz. [Windows'ta kurulum](#windowsta-kurulum) |
+| git | Evet | macOS: `xcode-select --install` · Linux: `sudo apt install git` · Windows: `winget install Git.Git` |
+| Node.js 20 veya üstü | Evet | Yoksa kurulum betiği en güncel LTS sürümünü kurar |
+| Claude **ya da** Cursor erişimi | Evet | Claude aboneliği, Anthropic API anahtarı ya da Cursor aboneliği. `flowloop setup` adım adım kurar |
+| Projeye push yetkisi | Evet | GitHub, GitLab ya da Bitbucket. Push istemiyorsan `--no-push` |
+| Jira Cloud hesabı ve API token | Hayır | Görevleri Jira'dan çekmek için. Jira Server / Data Center desteklenmez |
+| Docker | Hayır | Sadece projenin testleri Docker istiyorsa |
 
 ## 2. Kurulum
 
 ### a) Tek komut (önerilen)
 
-Sadece git yeterli (repo herkese açık, giriş gerekmez):
+Sadece git yeterli (repo herkese açık, giriş gerekmez). macOS ve Linux:
 
 ```bash
 git clone https://github.com/yunusemre/flowloop.git ~/.flowloop/src && ~/.flowloop/src/install.sh
@@ -52,7 +86,7 @@ Farklı bir dal için: `git clone -b develop https://github.com/yunusemre/flowlo
 Derlenmiş paket (`npm pack` ile üretilir) bir dosya ya da adres olarak paylaşılabilir. Derleme gerekmediği için en hızlısıdır:
 
 ```bash
-npm install -g ./flowloop-0.2.0.tgz     # Node kurulu olmalı
+npm install -g ./flowloop-1.18.0.tgz     # Node kurulu olmalı
 ```
 
 Bu yolda `flowloop setup`'ı kendin çalıştırman gerekir; güncellemek için yeni paketi aynı komutla kurarsın.
@@ -83,8 +117,10 @@ FLOWLOOP_FORCE_NVM=1 ./install.sh       # Node kurulu olsa bile nvm ile kur (npm
 Kurulumu doğrula:
 
 ```bash
-flowloop --version     # sürüm ve kurulum kaynağı
+flowloop --version     # ör. flowloop 1.18.0  (yerel repo: ...)
 ```
+
+Komut bulunamazsa önce yeni bir terminal aç; olmazsa bkz. [Sorun giderme](#13-sorun-giderme).
 
 ### Windows'ta kurulum
 
@@ -141,8 +177,8 @@ flowloop setup --check    # soru sormadan durumu gösterir (Jira ve Bitbucket'a 
 |---|---|---|---|
 | 1. Kimlik | Ad soyad, iş e-postan | Zaten `git config`'te varsa sorulmaz | Commit'lerde ve Jira yorumunda "Başlatan" olarak görünür |
 | 2. AI erişimi | Üç seçenekten biri (aşağıda) | — | Claude Code girişi varsa sorulmaz |
-| 3. Jira | Jira adresi, Atlassian e-postan ve API token | https://id.atlassian.com/manage-profile/security/api-tokens → **Create API token** | Jira'ya bağlanılır, adın gösterilir ("Jira doğrulandı: Ad Soyad") |
-| 4. Bitbucket | Bir şey sorulmaz, SSH erişimi denenir | Yoksa SSH anahtarı oluşturulur, panoya kopyalanır ve https://bitbucket.org/account/settings/ssh-keys/ açılır | `ssh -T git@bitbucket.org` |
+| 3. Jira (kullanıyorsan) | Jira adresi, Atlassian e-postan ve API token | https://id.atlassian.com/manage-profile/security/api-tokens → **Create API token** | Jira'ya bağlanılır, adın gösterilir ("Jira doğrulandı: Ad Soyad") |
+| 4. Bitbucket (kullanıyorsan) | SSH erişimi denenir | Yoksa SSH anahtarı oluşturulur, panoya kopyalanır ve https://bitbucket.org/account/settings/ssh-keys/ açılır | `ssh -T git@bitbucket.org` |
 
 **AI erişimi seçenekleri:**
 
@@ -151,6 +187,29 @@ flowloop setup --check    # soru sormadan durumu gösterir (Jira ve Bitbucket'a 
 3. **Cursor:** Cursor CLI kurulu değilse kurulur, ardından `cursor-agent login` ile giriş yapılır.
 
 Bilgisayarında Claude Code'a zaten giriş yaptıysan (`claude` → `/login`) bu adım atlanır; flowloop o girişi kullanır.
+
+### Jira kullanmıyorsan
+
+Kurulum Jira adresini zorunlu sorar ve boş geçilemez. Jira'n yoksa o soruda **`Ctrl+C`** ile çık: önceki adımlar (kimlik ve AI erişimi) kaydedilmiştir, flowloop çalışmaya hazırdır. `flowloop check` Jira için `!` uyarısı gösterir; Jira'sız kullanımda bunu yok sayabilirsin.
+
+Görevlerini [dosyadan](#görevi-dosyadan-vermek-jirasız) ya da [tarayıcı arayüzüne](#10-sohbet-arayüzü-flowloop-ui) yazarak verirsin. Akışın geri kalanı aynıdır; sadece Jira'ya yorum yazılmaz.
+
+### Push erişimi (GitHub, GitLab, Bitbucket)
+
+flowloop branch'i senin git erişiminle push'lar; ayrı bir hesap ya da token istemez. Kurulumun 4. adımı sadece Bitbucket içindir. GitHub ya da GitLab kullanıyorsan "SSH anahtarı oluşturulsun mu?" sorusuna `h` de; soru gelmeyip "Ekledikten sonra Enter'a bas" görünürse Enter'la geç. "Bitbucket SSH erişimi yok" uyarısı seni etkilemez.
+
+Projende push erişimini şöyle doğrula (hiçbir şey göndermez):
+
+```bash
+git push --dry-run origin HEAD
+```
+
+Parola sormadan biterse hazırsın. Hata verirse ya da parola sorarsa:
+
+- **GitHub:** `gh auth login` ([GitHub CLI](https://cli.github.com)) ya da hesabına bir SSH anahtarı ekle.
+- **GitLab / Bitbucket:** hesabına bir SSH anahtarı ekle ve projenin `origin` adresinin SSH biçiminde olduğunu kontrol et (`git remote -v`).
+
+Bitiş ekranındaki PR bağlantısı üç serviste de hazır formu açar. PR'ı flowloop açmaz, sen açarsın.
 
 ### Bilgiler nerede saklanır
 
@@ -167,7 +226,7 @@ Bilgisayarında Claude Code'a zaten giriş yaptıysan (`claude` → `/login`) bu
 
 ### Jira adresi
 
-Jira adresi kodun içinde sabit değildir; `flowloop setup` Jira adımında sorar ve **adres girilmeden ilerlemez**. Tarayıcıda Jira'yı açtığında adres çubuğundaki adresi yazman yeterli (ör. `https://sirket.atlassian.net`). Kısa yazım (`sirket` ya da `sirket.atlassian.net`) ya da kopyalanmış bir kayıt bağlantısı da olur; tam adrese çevrilir. Adres `~/.flowloop/config.json` dosyasına kaydedilir ve bütün projelerde kullanılır.
+`flowloop setup` Jira adımında adresi sorar. Tarayıcıda Jira'yı açtığında adres çubuğundaki adresi yazman yeterli (ör. `https://sirket.atlassian.net`). Kısa yazım (`sirket` ya da `sirket.atlassian.net`) ya da kopyalanmış bir kayıt bağlantısı da olur; tam adrese çevrilir. Adres `~/.flowloop/config.json` dosyasına kaydedilir ve bütün projelerde kullanılır.
 
 Öncelik sırası:
 
@@ -197,9 +256,97 @@ git add .gitignore && git commit -m "chore: flowloop klasörünü gitignore'a ek
 - **Ayar dosyasını oluşturur:** `.flowloop/flowloop.yaml`.
 - **`.gitignore`'ı günceller:** `.flowloop/` satırını ekler; dosya yoksa oluşturur.
 
-`flowloop check` rollerin yetkilerini, komutları ve bulunan kural dosyalarını gösterir. Komutlarda bir sorun varsa `.flowloop/flowloop.yaml`'ı düzenle.
+### `flowloop check` çıktısını okumak
 
-## 5. Günlük kullanım
+`flowloop check` hiçbir şey çalıştırmaz; ayarları, hesapları ve rollerin yetkilerini gösterir. İlk görevden önce şu satırlara bak:
+
+| Satır | Doğru olan | Yanlışsa |
+|---|---|---|
+| `ajan` | Claude ya da Cursor bulundu | `flowloop setup` |
+| `base` | İşlerin üzerine kurulacağı branch | Ana branch'in `develop` gibi başka bir adsa `.flowloop/flowloop.yaml` → `baseBranch` |
+| `testler` | Projende elle de çalışan bir test komutu | `commands.testRelated` |
+| `tip`, `lint`, `format` | Projenin araçları ya da `—` (kapalı) | `commands` altında düzelt |
+| `okunamaz` | Gizli dosyaların listede | `paths.readDeny`'a ekle |
+
+### Bilmen gerekenler
+
+- **Proje bir git deposu olmalı** ve en az bir commit'i bulunmalı.
+- **İş, `origin`'deki base branch'ten başlar.** Push'lamadığın commit'ler ve kaydetmediğin değişiklikler işe dahil olmaz.
+- **`.flowloop/` git'e girmez.** Ayarlar, görev dosyaları ve dersler senin bilgisayarında kalır; ekipteki herkes projede `flowloop init` çalıştırır. Ortak ayar istiyorsanız `flowloop.yaml`'ı aranızda paylaşın.
+- **Projenin kuralları kendiliğinden kullanılır:** `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.github/copilot-instructions.md`, `.windsurfrules`. Dosyanın git'te izleniyor olması gerekir.
+
+### Tanınmayan teknolojiler
+
+React Native/Expo, React, Next.js, Node, NestJS ve .NET dışındaki projelerde `flowloop init` "Stack algılanamadı" der. O zaman `.flowloop/flowloop.yaml` içinde en az test komutunu yazarsın. Python için bir örnek (projene göre uyarla):
+
+```yaml
+commands:
+  install: ""
+  testRelated: ".venv/bin/python -m pytest {{testFiles}}"
+  typecheck: false
+  lint: false
+  format: false
+
+linkDirs: [".venv"]        # git'te olmayan ama testlerin ihtiyaç duyduğu klasörler
+
+tech: |
+  - Python 3.12, FastAPI, pytest
+```
+
+- `testRelated` şunlardan birini içermek zorundadır: `{{files}}` (değişen bütün dosyalar) ya da `{{testFiles}}` (değişen test dosyaları).
+- Test dosyası sayılanlar: `test/`, `tests/` ya da `__tests__/` klasörü altındakiler, `*.test.ts` / `*.spec.js` gibi JS/TS dosyaları ve `*Tests.cs`. Testlerin başka yerdeyse (ör. Go'da kodun yanındaki `_test.go`) `{{files}}` kullanan bir komut yaz.
+- `linkDirs` yetmiyorsa `install`'a bir kurulum komutu yaz; işin kopyasında çalıştırılır.
+- `tech` ajanlara verilir; kullandığın sürüm ve kütüphaneleri yazman sonucu iyileştirir.
+
+## 5. Baştan sona ilk görev
+
+Bu bölüm tek bir görevi, ekranda göreceklerinle birlikte baştan sona anlatır. Küçük ve sonucu net bir iş seç: "sipariş listesine durum filtresi ekle" uygundur, "performansı iyileştir" değildir.
+
+**1. Görevi hazırla.** Jira'daysa anahtarı yeterli (`PROJ-1234`). Değilse [dosyaya yaz](#görevi-dosyadan-vermek-jirasız).
+
+**2. İstersen önce ücretsiz bak.** Hiçbir ajan çalışmaz; ne yapılacağını ve yetkileri görürsün:
+
+```bash
+flowloop run PROJ-1234 --dry-run
+```
+
+**3. Çalıştır.**
+
+```bash
+flowloop run PROJ-1234 --approve-plan -v
+```
+
+**4. Varsa soruları cevapla.** Görevde ürün kararı gerektiren bir belirsizlik varsa **AÇIK SORULAR** ekranı gelir. `c` ile cevapla, `v` ile önerilen varsayılanları kabul et. [Ayrıntı](#açık-sorular)
+
+**5. Planı oku ve karar ver.** Planda kabul kriterleri, değişecek dosyalar, test planı ve riskler yazar. Şunlara bak: istediğin şey bu mu, eksik kriter var mı, `Varsayım:` satırları doğru mu?
+
+```
+Plan uygun mu?
+  [e] Onayla, geliştirmeye geç
+  [y] Yorum yaz — analist yorumunu değerlendirip planı güncellesin
+  [h] İptal (plan saklanır; görevi yeniden çalıştırınca bu plandan devam edilir)
+```
+
+Yanlış bir şeyi burada düzeltmek en ucuzudur: henüz kod yazılmamıştır.
+
+**6. Bekle.** Developer yazar, flowloop testleri ve diğer kontrolleri çalıştırır, reviewer inceler. Eksik varsa iş kendiliğinden developer'a döner. Terminali kapatma; kapatman gerekirse sonra [sürdürebilirsin](#yarım-kalan-işi-sürdürmek).
+
+**7. Değişiklikleri incele.** Reviewer onay verince önce [inceleme maddeleri](#inceleme-maddelerini-gözden-geçirme), sonra **İŞ TAMAMLANDI** ekranı gelir. Bu ana kadar hiçbir şey commit'lenmemiştir.
+
+- `d` farkın tamamını gösterir. Ekrandaki klasörü editörde açıp uygulamayı oradan da çalıştırabilirsin.
+- `y` ile değişiklik istersin; iş developer'a döner ve sonuç sana tekrar sorulur.
+- `e` onaylar: commit atılır, branch push'lanır, görev Jira'dansa kayda yorum yazılır.
+- `h` bekletir; sonra `flowloop resume <id>` aynı soruyu tekrar sorar.
+
+**8. PR'ı aç ve merge et.** Bitiş ekranındaki **PR aç** bağlantısı hazır formu açar. Bundan sonrası bildiğin süreç: PR'ı oluştur, incele, merge et.
+
+**9. Temizle.** Merge'den sonra çalışma kopyalarını silmek için:
+
+```bash
+flowloop clean
+```
+
+## 6. Günlük kullanım
 
 ```bash
 cd ~/projeler/my-app
@@ -218,7 +365,38 @@ flowloop run PROJ-1234 --approve-plan -v
 | `--epic`, `--branch`, `--approve-each-plan`, `--restart` | Birden fazla görev için (bkz. [Birbirine bağlı görevler](#birbirine-bağlı-görevler-toplu-çalışma)) |
 | `--questions ask\|jira\|assume` | Analistin açık sorularında ne yapılacağı (bkz. [Açık sorular](#açık-sorular)); varsayılan `flowloop.yaml → questions` |
 
-Akış:
+### Görevi dosyadan vermek (Jira'sız)
+
+`flowloop init` bir şablon bırakır: `.flowloop/tasks/_sablon.md`. Kopyala ve doldur:
+
+```markdown
+# Görev: Sipariş listesine durum filtresi
+
+## Amaç
+Kullanıcı siparişleri duruma göre süzebilsin; uzun listelerde aradığını bulamıyor.
+
+## Kabul kriterleri
+1. Listenin üstünde "Tümü, Hazırlanıyor, Kargoda, Teslim edildi" seçenekleri var; açılışta "Tümü" seçili
+2. "Kargoda" seçilince sadece durumu kargoda olan siparişler görünür
+3. Seçilen durumda sipariş yoksa "Bu durumda sipariş yok" yazar
+
+## Kapsam dışı
+- Tarihe göre filtre
+
+## Notlar
+Liste ekranı: src/screens/Orders/OrderList.tsx
+```
+
+```bash
+flowloop run .flowloop/tasks/durum-filtresi.md --approve-plan -v
+```
+
+- **`Jira: PROJ-0000` satırını sil.** Kalırsa flowloop bunu gerçek bir kayıt sanır ve iş bitince ona yorum yazmaya çalışır.
+- `# Görev:` başlığı branch adını belirler: `flowloop/siparis-listesine-durum-filtresi-<tarih>`.
+- En önemli bölüm **Kabul kriterleri**: her madde "şu olunca şu görünür" gibi denenebilir olsun.
+- Jira'dan gelen görevler için de aynısı geçerlidir; kaydın açıklaması ne kadar netse sonuç o kadar iyi olur.
+
+### Bir çalıştırmada neler olur
 
 1. **Görev:** Jira kaydı, en yeni 20 yorumuyla (flowloop'un yazdıkları dahil) `.flowloop/tasks/PROJ-1234.md` dosyasına çekilir. Sonradan yazılan yorumlar için `--refresh` gerekir. Bu dosyayı düzenleyip tekrar çalıştırabilirsin; `--refresh` vermedikçe üzerine yazılmaz.
 2. **Çalışma alanı:** base branch'ten temiz bir kopya (git worktree) açılır. Senin çalışma klasörüne hiç dokunulmaz.
@@ -227,6 +405,7 @@ Akış:
 4. **Geliştirme döngüsü** (en fazla 3 tur):
    - Developer kodu yazar.
    - flowloop değişen dosyaları formatlar ve otomatik kontrolleri çalıştırır: bu işin testleri, **yeni** tip hataları, **yeni** lint hataları. Projede zaten var olan hatalar sayılmaz.
+   - **Hangi testler çalışır:** projenin tamamı değil, bu işte değişen dosyalarla ilgili testler. Biri kırmızıysa aynı testler dokunulmamış base kopyasında da koşar; orada da kırmızı olan eski test bu işin hatası sayılmaz. Önceden yeşil olup bu işle kırılan test sayılır.
    - Sadece testler kırmızıysa developer bir kez düzeltmeyi dener; yine kırmızıysa iş durmaz, uyarıyla senin onayına gelir. Onaylayacak kimse yoksa (`--skip-review`, etkileşimsiz) durur.
    - Kontroller geçerse reviewer inceler. FAIL verirse geri bildirimi developer'a döner ve yeni tur başlar.
 5. **Senin onayın:** reviewer PASS verince iş **commit'lenmeden önce** sana gösterilir: değişen dosyalar, planın varsayımları ve **incelenmesi önerilenler** (reviewer'ın notları, developer'ın riskleri ve doğrulayamadıkları). Onaylayabilir, değişiklik isteyebilir ya da bekletebilirsin (bkz. [Değişiklik onayı](#değişiklik-onayı)).
@@ -247,6 +426,24 @@ Bittiğinde ekranda şunlar görünür:
 ```
 
 Sonra PR'ı açıp normal kod incelemesini yaparsın.
+
+### Yarım kalan işi sürdürmek
+
+İş bir hatayla durduysa, terminal kapandıysa ya da onayı beklettiysen:
+
+```bash
+flowloop runs              # kimliği bul
+flowloop resume <id> -v    # kaldığı yerden sürdür
+```
+
+| Nerede kaldı | Ne yap |
+|---|---|
+| Analizde ya da plan onayında | Aynı `flowloop run ...` komutunu tekrar çalıştır. `--approve-plan` ile çalıştırırsan saklanan plan yeniden sunulur |
+| Geliştirmede, kontrollerde ya da incelemede | `flowloop resume <id> -v` |
+| Commit onayında | `flowloop resume <id>`; değişiklikler tekrar sorulur |
+| Görev Jira'da değişti | `flowloop run PROJ-1234 --refresh --approve-plan -v`; analiz baştan yapılır |
+
+Arayüzde aynı işi sohbetteki **Kaldığı yerden devam et** yapar.
 
 ### Birbirine bağlı görevler (toplu çalışma)
 
@@ -284,7 +481,7 @@ flowloop run --epic IDT-100 --approve-plan -v      # epic'in bitmemiş alt işle
 | `--restart` | Yarım kalan aynı toplu çalışmayı sürdürme, baştan başla |
 | `--skip-review` | Görevlerin commit onayını sorma (başında olmayacaksan; önerilmez) |
 
-Etkileşimli terminalde her görevin sonunda değişiklikler commit'ten önce sana sorulur. Başında olmayacaksan iki ayar yeterli: `--questions jira` sorularda Jira'ya yazıp durur, `--skip-review` commit onayını atlar. Merge yine PR'da insanla yapılır.
+Etkileşimli terminalde her görevin sonunda değişiklikler commit'ten önce sana sorulur. **Etkileşimsiz çalıştırmada (CI, zamanlanmış iş) sorulmaz:** reviewer onay verirse commit ve push doğrudan yapılır. Başında olmayacaksan iki ayar yeterli: `--questions jira` sorularda Jira'ya yazıp durur, `--skip-review` commit onayını atlar. Merge yine PR'da insanla yapılır.
 
 Toplu çalışmalar `flowloop runs` listesinin başında görünür (`batch-...`, kaç görevin bittiği ve branch). Kayıt: `~/.flowloop/work/<repo>/batch-.../batch.json`, toplu plan: `run/plan.md`.
 
@@ -477,7 +674,7 @@ Soru sadece etkileşimli bir terminalde sorulur. Sormadan commit'lemek için `--
 - **flowloop'un eklediği kısım:** varsayımlar, incelenmesi önerilenler, projede önceden var olan sorunlar (varsa), branch, commit'ler, PR bağlantısı.
 - **İmza:** "Claude ile hazırlandı", kullanılan modeller ve işi başlatan kişi. Commit'lerdeki `Co-Authored-By: Claude` satırı da işi kimin yaptığını gösterir.
 
-## Workspace: proje seçmeden çalışmak
+## 7. Workspace: proje seçmeden çalışmak
 
 Projelerin durduğu üst klasör (ör. `~/Desktop/WORK/KG`) bir **workspace**'tir. İçindeki flowloop kurulu repolar (iki seviyeye kadar) workspace'in parçasıdır. Görevi workspace'e verirsin; hangi repoların değişeceğine analist karar verir, sen planla birlikte onaylarsın.
 
@@ -508,7 +705,7 @@ Projelerin durduğu üst klasör (ör. `~/Desktop/WORK/KG`) bir **workspace**'ti
 - **Şimdilik:** workspace'te toplu çalışma (`IDT-1 IDT-2`, `--epic`) yok; onlar bir proje klasöründe çalışır.
 - **Soru modu** workspace'te bütün repoları okuyarak cevaplar.
 
-## Birbirine bağımlı projeler
+## 8. Birbirine bağımlı projeler
 
 Bir projede çalışırken başka bir repoya da bakmak ya da onu da değiştirmek gerekebilir (ör. bir job üzerinde çalışırken backend'deki API'yi değiştirmek). Bu repoları projenin `.flowloop/flowloop.yaml` dosyasına `related` olarak eklersin:
 
@@ -562,7 +759,7 @@ Geliştirme sırasında developer kapsam dışında bir değişikliğin gerekti�
 
 Kapsam kararı bir geliştirme turu sayılmaz; bir çalıştırmada en fazla 3 talep değerlendirilir (daha fazlası görevin bölünmesi gerektiğine işarettir). Etkileşimsiz çalıştırmada talep gelirse çalıştırma durur; yetki hiçbir zaman ajanın isteğiyle kendiliğinden açılmaz. Talepler ve verilen kararlar `run/scope-requests.md` ve `run.json` içinde saklanır.
 
-## Claude yerine Cursor
+## 9. Claude yerine Cursor
 
 Claude erişimi yoksa flowloop ajanları **Cursor CLI** ile çalıştırır. Seçim otomatiktir:
 
@@ -594,7 +791,7 @@ Claude ile arasındaki farklar:
 | Commit imzası | `Co-Authored-By: Claude` | `Co-Authored-By: Cursor Agent` |
 | Jira imzası | "Claude ile hazırlandı" | "Cursor ile hazırlandı" |
 
-## Sohbet arayüzü (`flowloop ui`)
+## 10. Sohbet arayüzü (`flowloop ui`)
 
 Terminal yerine tarayıcıda, sohbet gibi çalışmak için:
 
@@ -603,7 +800,7 @@ cd ~/projeler/my-app
 flowloop ui
 ```
 
-Tarayıcı açılır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru**'yu seç ve yaz (Enter gönderir, Shift+Enter yeni satır):
+Tarayıcı açılır. **Planı onayıma sun** kutusu işaretli gelir; `Jira'dan yeniden çek` ve `Push yapma` kutuları terminaldeki `--refresh` ve `--no-push` ile aynıdır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru**'yu seç ve yaz (Enter gönderir, Shift+Enter yeni satır):
 
 - **İş:** ne yapılmasını istediğini kendi cümlelerinle yaz ("ShipmentService'te desiyi ÖT zorunlu gönderide de işle") ya da Jira anahtarı, bağlantısı veya görev dosyası gir (birbirine bağlı görevler için boşlukla `IDT-1 IDT-2`). Serbest yazılan istek `.flowloop/tasks/istek-<tarih>-<özet>.md` görev dosyası olur; metinde geçen Jira anahtarları bilgi olarak eklenir. Sonra tam akış çalışır: plan → geliştirme → inceleme → senin onayın → commit.
 - **Soru:** seçili projenin (ve "Birlikte" seçtiklerinin) kodu hakkında sor: "desi nerede hesaplanıyor?". Sadece okuyan bir ajan kodu inceleyip `dosya:satır` göstererek cevaplar; hiçbir dosyayı değiştiremez, komut çalıştıramaz, `readDeny` dosyalarını okuyamaz. Aynı sohbette takip sorusu sorabilirsin (bağlam korunur). Soru sohbetleri projeyi meşgul etmez. Cevabın altındaki **Bunu iş olarak başlat** soruyu görev kutusuna, cevabı da göreve not olarak geçirir. Ajanların ilerlemesi mesaj mesaj akar. Karar gereken her yerde bir kart çıkar ve terminaldeki seçeneklerin aynısını sunar:
@@ -646,16 +843,24 @@ Tarayıcı açılır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru*
 
 Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: arka planda aynı `flowloop ui` sunucusu çalışır (çalışmıyorsa eklenti başlatır), terminal, tarayıcı ve eklenti aynı çalıştırmaları görür.
 
-- **Kurulum:** flowloop klasöründe `cd vscode && npm install && npm run package` → `flowloop-vscode.vsix`. VS Code ya da Cursor'da Extensions → `…` → **Install from VSIX…** (ya da `code --install-extension vscode/flowloop-vscode.vsix`, Cursor'da `cursor --install-extension …`).
+- **Kurulum:** eklenti mağazada değildir, bir kez kendin paketlersin:
+
+  ```bash
+  cd ~/.flowloop/src/vscode          # flowloop'u başka klasöre kurduysan orası
+  npm install && npm run package     # flowloop-vscode.vsix oluşur
+  code --install-extension flowloop-vscode.vsix      # Cursor: cursor --install-extension flowloop-vscode.vsix
+  ```
+
+  `code` komutu yoksa: Extensions → `…` → **Install from VSIX…** ve dosyayı seç. `flowloop update` eklentiyi güncellemez; yeni sürümde bu adımı tekrarla.
 - **Açmak:** soldaki etkinlik çubuğunda **flowloop** ikonuna, komut paletinde **flowloop: Paneli aç**'a ya da durum çubuğundaki **flowloop**'a tıkla. İkonun görünümünde süren ve cevabını bekleyen işler listelenir; birine tıklamak paneli açar. Panel editörün yanında açılır. Açık çalışma alanında flowloop kuruluysa proje olarak eklenir ve seçili gelir.
 - **Dosyalar:** sohbetteki dosya adlarına (`src/a.ts:42`, ajanın okuduğu ve yazdığı dosyalar) tıklayınca dosya yandaki sütunda o satırda açılır. Süren bir işte dosyanın çalışma kopyasındaki hâli açılır (ajanın değiştirdiği içerik).
 - **Tema:** panel VS Code temasının renklerini ve koyu/açık ayarını kullanır.
 - **Durum çubuğu:** süren iş ve adımı (`flowloop: IDT-22685 · GÖREV 2/3`); cevabın beklendiğinde uyarı rengi alır ve panel arkadaysa bildirim çıkar.
 - **Diğer komutlar:** **flowloop: Arayüzü tarayıcıda aç**, **flowloop: Kaydı göster** (sunucuyu başlatırken bir sorun olursa ayrıntı burada).
-- **Ayar:** `flowloop.command`. VS Code dock'tan ya da Finder'dan açıldığında kabuğun PATH'ini görmeyebilir; eklenti komutu senin kabuğunla (login) çalıştırır. Yine bulunamazsa tam yolu yaz.
+- **Ayar:** `flowloop.command`. VS Code dock'tan ya da Finder'dan açıldığında kabuğun PATH'ini görmeyebilir; eklenti komutu senin kabuğunla (login) çalıştırır. Yine bulunamazsa bkz. [Sorun giderme](#13-sorun-giderme): "flowloop başlatılamadı".
 - **Güvenlik:** sayfa sadece VS Code'un kendi panelinde çerçevelenebilir; başka siteler çerçeveleyemez. Anahtar ve yalnızca bu bilgisayardan erişim kuralları aynıdır.
 
-## 6. Diğer komutlar
+## 11. Diğer komutlar
 
 | Komut | Ne yapar |
 |---|---|
@@ -663,8 +868,8 @@ Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: a
 | `flowloop stats [--since 30d] [--json]` | Çalıştırmaların ölçüm özeti (aşağıya bak) |
 | `flowloop resume <id> -v [--agent cursor]` | Yarım kalan bir çalıştırmayı analiz tekrarlanmadan sürdürür: kontroller → reviewer → commit → push → Jira. Reviewer reddetmişse son geri bildirimle önce developer düzeltir |
 | `flowloop task PROJ-123` | Sadece Jira görevini dosyaya çeker (çalıştırmaz) |
-| `flowloop clean` | Merge edilmiş çalıştırmaların çalışma klasörlerini siler |
-| `flowloop clean --all` | Tüm çalıştırmaların çalışma klasörlerini siler |
+| `flowloop clean` | Merge edilmiş çalıştırmaların çalışma klasörlerini ve yerel branch'lerini siler |
+| `flowloop clean --all` | **Dikkat:** bütün çalıştırmaların çalışma klasörlerini ve yerel branch'lerini siler; merge edilmemiş, push'lanmamış iş de gider |
 | `flowloop init --force` | Ayar dosyasını yeniler; elle girdiğin değerleri korur |
 
 Çalıştırma kimliği (`<id>`) `flowloop runs` çıktısında ve hata mesajında yazar.
@@ -714,7 +919,7 @@ Adımların süresi `run.json` → `timings` alanında da durur. İç içe adım
 
 `--since 30d` (ya da `2w`, `6m`) dönemi daraltır; `--json` çıktıyı başka bir araca ya da rapora aktarmak içindir. Süre ve kontrol oranları bu sürümden önceki kayıtlarda bulunmaz.
 
-## 7. Ayarlar (`.flowloop/flowloop.yaml`)
+## 12. Ayarlar (`.flowloop/flowloop.yaml`)
 
 En çok değiştirilenler:
 
@@ -736,7 +941,14 @@ En çok değiştirilenler:
 | `maxIterations` | Developer ⇄ reviewer tur sayısı (varsayılan 3) |
 | `agent` | `auto` / `claude` / `cursor` |
 | `cursor.model` / `cursor.timeoutMin` | Cursor modeli / rol başına süre sınırı |
-| `related` | Bağımlı repolar: `name`, `path`, `edit` (bkz. [Birbirine bağımlı projeler](#birbirine-bağımlı-projeler)) |
+| `commands.install` | Çalışma kopyasında bağımlılık kurulumu. `linkDirs`'teki klasörler bağlanabiliyorsa çalışmaz |
+| `commands.commitCheck` | Commit mesajı kontrolü (ör. commitlint). Boşsa yerleşik Conventional Commits kontrolü |
+| `linkDirs` | Repodan çalışma kopyasına bağlanan klasörler (`node_modules` gibi); tekrar kurulum gerekmez |
+| `tech` | Ajanlara verilen teknoloji özeti; `init` üretir, düzenleyebilirsin |
+| `model` / `roles.<rol>.model` | Bütün rollerin / tek bir rolün modeli, ör. `roles: { reviewer: { model: opus } }`. Boşsa varsayılan model |
+| `mutation.enabled` | Reviewer'ın mutasyon testi (varsayılan açık). Kapatmak işi hızlandırır ama testlerin denetimini zayıflatır |
+| `workDir` | Çalışma kopyalarının yeri (varsayılan `~/.flowloop/work`) |
+| `related` | Bağımlı repolar: `name`, `path`, `edit` (bkz. [Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler)) |
 
 `{{files}}` yerine bu işte değişen dosyalar yazılır; testler, lint ve format sadece onlarda çalışır.
 
@@ -769,31 +981,22 @@ Bir projede farklı kural istersen `.flowloop/rulesets/<rol>.md` dosyası oluşt
 
 Reviewer'ın ve kontrollerin reddettiği konular `.flowloop/lessons.md` dosyasına yazılır. Developer ve reviewer bu dosyayı sonraki her işte görür ve aynı hataları tekrarlamamaya çalışır.
 
-## kgflow'dan geçiş
-
-Proje eskiden **kgflow** adıyla kullanıldıysa yapman gereken tek şey flowloop'u kurmak:
-
-```bash
-git clone https://github.com/yunusemre/flowloop.git ~/.flowloop/src && ~/.flowloop/src/install.sh
-```
-
-Gerisi kendiliğinden olur:
-
-| Eski | Yeni | Nasıl |
-|---|---|---|
-| `kgflow` komutu | `flowloop` | `kgflow` bir süre daha çalışır ve uyarı verir |
-| Projede `.kgflow/kgflow.yaml` | `.flowloop/flowloop.yaml` | İlk `flowloop` komutunda taşınır (görevler ve dersler dahil) |
-| `.gitignore`'daki `.kgflow` satırı | `.flowloop/` | `flowloop init --force` günceller |
-| Anahtar Zinciri'ndeki "kgflow" kayıtları | "flowloop" | İlk kullanımda okunup taşınır |
-| `~/.kgflow/config.json`, `~/.kgflow/work` | `~/.flowloop/...` | Eskiler okunmaya devam eder; `flowloop runs` / `resume` eski çalıştırmaları da bulur |
-
-## 8. Sorun giderme
+## 13. Sorun giderme
 
 | Belirti | Çözüm |
 |---|---|
-| `zsh: command not found: flowloop` | Kurulumu tekrar çalıştır, sonra yeni bir terminal aç |
+| `command not found: flowloop` | Yeni bir terminal aç. Olmazsa kurulumu tekrar çalıştır; sonunda "PATH'te değil" uyarısı çıkarsa yazdığı `export PATH=...` satırını `~/.zshrc` (bash'te `~/.bashrc`) dosyasına ekle |
+| VS Code eklentisi: `flowloop arayüzü başlatılamadı`, kayıtta `command not found: flowloop` ya da `env: node: No such file` (macOS, zsh) | Eklentinin açtığı kabuk `~/.zshrc`'yi okumaz. Terminalde bir kez: `echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zprofile`. Hemen açmak için: `flowloop ui --background`, sonra paneli tekrar aç |
+| `Jira adresi zorunlu` ama Jira kullanmıyorum | `Ctrl+C` ile çık; bkz. [Jira kullanmıyorsan](#jira-kullanmıyorsan) |
+| `.flowloop/flowloop.yaml bulunamadı` | Projede önce `flowloop init` |
+| `Base branch bulunamadı` | Ana branch'in production, main ya da master değil. `.flowloop/flowloop.yaml` → `baseBranch` |
+| `Stack algılanamadı` | Bkz. [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
+| `Push başarısız` | İş kaybolmadı, commit yerel branch'te. [Push erişimini](#push-erişimi-github-gitlab-bitbucket) düzelt, sonra projede `git push -u origin <branch>` |
+| Jira'ya sonradan yazılan yorum dikkate alınmadı | Görev dosyası bir kez çekilir. `--refresh` ile (arayüzde **Jira'dan yeniden çek**) tekrar çalıştır |
+| `Testler hâlâ kırmızı; iş durdurulmuyor` | Developer testleri yeşile döndüremedi, iş uyarıyla onayına geldi. Onay ekranında hangi testler olduğu yazar; bu işle ilgiliyse değişiklik iste |
+| "Kod değişikliği gerekmiyor" diye bitti | Analist işin repoda dosya değiştirmediğine karar verdi; ekrandaki elle yapılacaklara bak. Katılmıyorsan `--approve-plan` ile çalıştırıp plana yorum yaz |
 | `Kurulum kaydı bulunamadı` (`flowloop update`) | flowloop eski yöntemle kurulmuş; kurulumu bir kez yeniden çalıştır |
-| `Kaynağa erişilemedi` | Bitbucket SSH erişimini kontrol et: `ssh -T git@bitbucket.org` |
+| `Kaynağa erişilemedi` | GitHub'a erişimini (internet, proxy) kontrol et: `git ls-remote https://github.com/yunusemre/flowloop.git` |
 | `zsh: permission denied: flowloop` | `flowloop update` (yeniden derler) ya da kurulum klasöründe `npm run build` |
 | npm yetki hatası (`EACCES`) | `FLOWLOOP_FORCE_NVM=1` ile kur (sudo'suz Node kurulumu) |
 | `Jira yetki hatası (401)` / `Jira kimlik bilgisi yok` | `flowloop setup --force` ile token'ı yenile; kayda erişimin olmalı |
@@ -815,7 +1018,26 @@ Gerisi kendiliğinden olur:
 | Windows: `flowloop` komutu bulunamıyor | Yeni bir PowerShell penceresi aç; olmazsa `install.ps1`'in yazdığı PATH komutunu bir kez çalıştır |
 | Eski `.kgflow` / `.ekip` klasörü | İlk `flowloop` komutunda otomatik `.flowloop`'a taşınır |
 
-## 9. Güvenlik
+## 14. Güvenlik ve veri
+
+**Verin nereye gider**
+
+| Nereye | Ne gider |
+|---|---|
+| AI sağlayıcın (Claude kullanıyorsan Anthropic, Cursor kullanıyorsan Cursor) | Görev metni, ajanların okuduğu kod ve kural dosyaları, test çıktıları. Koşullar o hesabının koşullarıdır |
+| Jira (kullanıyorsan) | Özet yorum; seçersen açık sorular |
+| Git sunucun | Push'lanan branch |
+| GitHub | Günde en fazla bir sürüm kontrolü (`FLOWLOOP_NO_UPDATE_CHECK=1` kapatır) |
+
+flowloop'un kendi sunucusu yoktur ve kullanım verisi toplamaz. Kayıtlar, planlar ve sohbetler bilgisayarında kalır.
+
+**Bilmen gereken riskler**
+
+- Ajanın yazdığı kod ve testler **senin bilgisayarında, senin kullanıcınla** çalışır. flowloop bir sanal makine ya da konteyner değildir; güvenmediğin bir repoda çalıştırma.
+- Onayladığın kodun sorumlusu sensin. Reviewer'ın PASS vermesi insan incelemesinin yerini tutmaz.
+- `--skip-review` ve etkileşimsiz çalıştırma commit onayını kaldırır.
+
+**Korumalar**
 
 - Token'lar sistemin anahtar zincirinde saklanır; hiçbir proje dosyasına yazılmaz ve ajanlara geçmez.
 - `.env` gibi dosyalar hiçbir rol tarafından okunamaz (`paths.readDeny`).
@@ -827,3 +1049,68 @@ Gerisi kendiliğinden olur:
 - Kod hafızası (MCP) sadece okuma araçlarıyla açılır.
 - Merge her zaman PR üzerinden bir insan tarafından yapılır.
 - İlgili repolarda yazma yetkisi görev başına daraltılır; ajan kendine yetki veremez, kapsam ancak senin onayınla ve `flowloop.yaml` sınırları içinde genişler.
+
+## 15. Dosyalar ve kaldırma
+
+| Yer | Ne var |
+|---|---|
+| `<proje>/.flowloop/` | O projenin ayarları, görev dosyaları, dersler, ölçüm geçmişi (git'e girmez) |
+| `~/.flowloop/src` | flowloop'un kendisi (tek komutla kurduysan) |
+| `~/.flowloop/work/<proje>/<id>/` | Çalıştırmalar: `wt/` çalışma kopyası, `run/` plan ve diğer dosyalar, `run.json` kayıt |
+| `~/.flowloop/ui/chats/` | Arayüzdeki sohbetler |
+| `~/.flowloop/config.json`, `projects.json` | Jira adresi, arayüzdeki proje listesi |
+| Anahtar zinciri / şifreli dosya | Token'lar (bkz. [Bilgiler nerede saklanır](#bilgiler-nerede-saklanır)) |
+
+### Kaldırma
+
+Önce çalışan arayüzü durdur ve her projede çalışma kopyalarını temizle. `flowloop clean --all` merge edilmemiş yerel branch'leri de siler; saklamak istediklerini önce push'la.
+
+```bash
+flowloop ui stop
+cd ~/projeler/my-app && flowloop clean --all && rm -rf .flowloop     # her proje için
+npm rm -g flowloop
+rm -rf ~/.flowloop
+```
+
+- Kayıtlı token'ları sil: macOS'ta Keychain Access → "flowloop". Linux ve Windows'ta dosyada saklandıysa yukarıdaki adımla silinir; Linux'ta sistem anahtarlığı kullanıldıysa oradan sil.
+- Jira token'ını [Atlassian hesabından](https://id.atlassian.com/manage-profile/security/api-tokens) iptal et.
+- Eklenti: `code --uninstall-extension flowloop.flowloop-vscode`.
+- Windows'ta klasörleri PowerShell ile sil: `Remove-Item -Recurse -Force "$HOME\.flowloop"`.
+
+## 16. Sık sorulanlar
+
+**Jira şart mı?** Hayır. Görevi [dosyadan](#görevi-dosyadan-vermek-jirasız) ya da arayüze yazarak verebilirsin. GitHub Issues ve Linear gibi araçlardan otomatik çekme yoktur; metni görev dosyasına yapıştırırsın.
+
+**Kodum bozulur mu?** Kendi klasörün değişmez; iş ayrı bir kopyada yapılır ve sana yeni bir branch olarak gelir. Beğenmezsen branch'i silersin.
+
+**Çalışırken ben de aynı projede çalışabilir miyim?** Evet.
+
+**Ne kadar tutar?** İşin ve projenin büyüklüğüne göre değişir. Varsayılan üst sınır çalıştırma başına 15 dolardır; sınırı `budgets` ile değiştirirsin. Harcananı bitiş ekranı ve `flowloop stats` gösterir. Tutarlar tahmindir; Claude aboneliğinde kullanım, planının limitinden düşer.
+
+**PR'ı neden kendisi açmıyor?** Son kontrol insanda kalsın diye. Hazır formun bağlantısını verir.
+
+**Commit mesajları nasıl olur?** [Conventional Commits](https://www.conventionalcommits.org) biçiminde: `feat(siparis): durum filtresi`. Projende commitlint varsa onun kuralları geçerlidir.
+
+**Base branch'im `develop`, ne yapmalıyım?** `.flowloop/flowloop.yaml` → `baseBranch: "develop"`.
+
+**Bir işi yarıda durdurabilir miyim?** Evet, `Ctrl+C`. Sonra [sürdürürsün](#yarım-kalan-işi-sürdürmek).
+
+**CI'da çalışır mı?** Evet, ama commit ve push sana sorulmadan yapılır. Soru çıkarsa ne olacağını `--questions` belirler; bütçe dolarsa ya da kapsam kararı gerekirse iş durur.
+
+## 17. kgflow'dan geçiş
+
+Proje eskiden **kgflow** adıyla kullanıldıysa yapman gereken tek şey flowloop'u kurmak:
+
+```bash
+git clone https://github.com/yunusemre/flowloop.git ~/.flowloop/src && ~/.flowloop/src/install.sh
+```
+
+Gerisi kendiliğinden olur:
+
+| Eski | Yeni | Nasıl |
+|---|---|---|
+| `kgflow` komutu | `flowloop` | `kgflow` bir süre daha çalışır ve uyarı verir |
+| Projede `.kgflow/kgflow.yaml` | `.flowloop/flowloop.yaml` | İlk `flowloop` komutunda taşınır (görevler ve dersler dahil) |
+| `.gitignore`'daki `.kgflow` satırı | `.flowloop/` | `flowloop init --force` günceller |
+| Anahtar Zinciri'ndeki "kgflow" kayıtları | "flowloop" | İlk kullanımda okunup taşınır |
+| `~/.kgflow/config.json`, `~/.kgflow/work` | `~/.flowloop/...` | Eskiler okunmaya devam eder; `flowloop runs` / `resume` eski çalıştırmaları da bulur |
