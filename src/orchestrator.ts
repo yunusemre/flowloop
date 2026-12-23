@@ -17,6 +17,8 @@ import os from "node:os";
 import { extractLessons, parseVerdict } from "./verdict.js";
 import { postComment } from "./jira.js";
 import { parseNoCode, type NoCode } from "./nocode.js";
+import { buildArtifacts, scriptExt, writeHandoff, type HandoffInput } from "./handoff.js";
+import { redact } from "./redact.js";
 import { remoteLinks, type RemoteLinks } from "./remote.js";
 import { RelatedRepo, type RelatedSummary } from "./related.js";
 import { findProjectDocs } from "./projectdocs.js";
@@ -90,6 +92,11 @@ export function buildJiraComment(aiSummary: string, s: RunSummary, links?: Remot
   ].join("\n");
 }
 
+const branchFacts = (s: RunSummary) => [
+  `- *Branch:* ${s.pushed ? (s.branchUrl ? `[${s.branch}](${s.branchUrl})` : `\`${s.branch}\` (origin'e push edildi)`) : `\`${s.branch}\` (henüz push edilmedi)`}`,
+  ...(s.pushed && s.prUrl ? [`- *PR aç:* [${s.baseBranch} hedefli PR](${s.prUrl})`] : []),
+];
+
 /** Kod değişikliği gerektirmeyen işin Jira yorumu */
 export function buildNoCodeComment(s: RunSummary): string {
   const nc = s.noCode!;
@@ -97,9 +104,11 @@ export function buildNoCodeComment(s: RunSummary): string {
     "## Kod değişikliği gerekmiyor",
     nc.reason || "Analist bu iş için repoda değişecek bir dosya bulmadı.",
     ...(nc.manual.length ? ["", "## Elle yapılacaklar", ...nc.manual.map((t) => `- [ ] ${t.replace(/\s*\n\s*/g, " ")}`)] : []),
+    ...(nc.files?.length ? ["", "## Çalıştırılacak script", ...nc.files.map((f) => `- \`${f}\``), ...branchFacts(s)] : []),
+    ...(nc.files?.length ? [] : nc.scripts ?? []).flatMap((x) => ["", "## Çalıştırılacak script", ...(x.sameAsTask ? ["Bu kayıttaki script ile birebir aynı."] : ["```" + x.lang, x.body.trimEnd(), "```"])]),
     ...noteSections(s),
     "",
-    "_Bu adımları flowloop yapmadı; branch, commit ve PR yok._",
+    nc.files?.length ? "_Script'i flowloop çalıştırmadı; sadece repoya ekledi._" : "_Bu adımları flowloop yapmadı; branch, commit ve PR yok._",
     "",
     "---",
     ...provenance(s),
@@ -110,10 +119,10 @@ export function buildNoCodeComment(s: RunSummary): string {
 export async function deliverNoCode(
   s: RunSummary,
   nc: NoCode,
-  o: { plan: string; summaryFile: string; jira?: string; jiraBase: string; comment: boolean; personal?: boolean; jiraOpts?: RunOptions["jira"]; log: Logger },
+  o: { root: string; title: string; plan: string; planFile?: string; summaryFile: string; jira?: string; jiraBase: string; comment: boolean; personal?: boolean; jiraOpts?: RunOptions["jira"]; log: Logger },
 ): Promise<void> {
   s.noCode = nc;
-  s.mainChanged = false;
+  s.mainChanged = !!nc.files?.length;
   s.assumptions = [
     ...extractAssumptions(o.plan),
     ...(s.questions ?? []).filter((q) => q.assumed).map((q) => `${q.id} cevaplanmadı (${q.text.replace(/\s*\n\s*/g, " ")}) → ${q.assumed}`),
@@ -123,6 +132,8 @@ export async function deliverNoCode(
   o.log.ok(`Kod değişikliği gerekmiyor; developer çalıştırılmadı.${nc.reason ? ` ${nc.reason}` : ""}`);
   if (nc.manual.length) o.log.info("Elle yapılacaklar:\n" + nc.manual.map((t) => `  [ ] ${t.replace(/\n/g, "\n      ")}`).join("\n"));
   else o.log.warn("Plan elle yapılacak bir adım yazmadı; planı kontrol et.");
+  if (nc.scripts?.some((x) => x.sameAsTask === false)) o.log.warn("Plandaki script görevdeki (ör. Jira yorumundaki) script ile aynı değil; çalıştırmadan önce karşılaştır.");
+  handoff(s, o.log, { root: o.root, title: o.title, repos: [], noCode: nc, planFile: o.planFile });
   if (!o.jira || !o.comment || !o.jiraBase) return;
   try {
     s.jiraCommentUrl = await postComment(o.jira, o.jiraBase, body, { ...o.jiraOpts, personal: o.personal });
@@ -132,6 +143,131 @@ export async function deliverNoCode(
     s.warnings.push(w);
     o.log.warn(w);
   }
+}
+
+/** Elle yapılacak olarak ayrılan inceleme maddeleri */
+function manualItems(s: RunSummary): string[] {
+  const triaged = (s.triage ?? []).filter((t) => t.choice === "manual").map((t) => `${t.text}${t.note ? ` (not: ${t.note})` : ""}`);
+  const seen = new Set((s.triage ?? []).map((t) => attentionKey(t.text)));
+  return [...triaged, ...(s.attention ?? []).filter((a) => a.tag === "manual" && !seen.has(attentionKey(a.text))).map((a) => a.text)];
+}
+
+/**
+ * Kod gerektirmeyen işin script'lerini repoya ekler: dosyaya yazar, kullanıcıya gösterir, onaylanırsa tek commit atar.
+ * Onaylayacak kimse yoksa ya da onaylanmazsa repo değişmez (script'ler devir paketinde kalır). Yorum verilirse onu döner.
+ */
+async function commitScripts(nc: NoCode, c: { cfg: ReturnType<typeof loadConfig>; root: string; wt: string; baseSha: string; X: string[]; name: string; jira: string; round: number; summary: RunSummary; review?: RunOptions["reviewChanges"]; assumptions: string[]; log: Logger }): Promise<string | undefined> {
+  const { cfg, wt, baseSha, X, log, summary } = c;
+  if (!nc.scripts?.length || !cfg.scriptDir) return undefined;
+  if (!c.review) return void log.info("Script'ler repoya eklenmedi (onaylayacak kimse yok); devir paketinde.");
+  if (nc.scripts.some((s) => redact(s.body) !== s.body)) return void log.warn("Script'te gizli bilgiye benzeyen bir değer var; repoya eklenmedi, devir paketinde.");
+  const dir = cfg.scriptDir.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const files = nc.scripts.map((s, i) => ({ rel: `${dir}/${c.name}${i ? `_${i + 1}` : ""}.${scriptExt(s)}`, body: s.body.trimEnd() + "\n" }));
+  const may = picomatch(cfg.paths.edit, { dot: true });
+  const deny = cfg.paths.readDeny.length ? picomatch(cfg.paths.readDeny, { dot: true }) : () => false;
+  const bad = files.find((f) => !may(f.rel) || deny(f.rel));
+  if (bad) return void log.warn(`${bad.rel} paths.edit dışında; script repoya eklenmedi, devir paketinde.`);
+  const undo = () => {
+    git(["reset", "-q", "--hard", baseSha], wt);
+    for (const f of files) if (git(["ls-files", "--error-unmatch", "--", f.rel], wt).code !== 0) fs.rmSync(path.join(wt, f.rel), { force: true });
+  };
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(wt, f.rel)), { recursive: true });
+    fs.writeFileSync(path.join(wt, f.rel), f.body);
+  }
+  const rels = files.map((f) => f.rel);
+  if (!diffAgainst(wt, baseSha, X).trim()) return void log.info(`Script'ler repoda zaten var: ${rels.join(", ")}`);
+  const origin = nc.scripts.every((s) => s.sameAsTask) ? "Görevdeki script ile birebir aynı." : nc.scripts.some((s) => s.sameAsTask === false) ? "Görevdeki script'ten FARKLI; satır satır karşılaştır." : "Script'i analist yazdı.";
+  const d = await c.review({
+    round: c.round, diffStat: diffAgainst(wt, baseSha, X, { stat: true }), diff: () => diffAgainst(wt, baseSha, X, { color: true }),
+    reviewerNote: `Bu iş kod gerektirmiyor; elle çalıştırılacak script repoya eklenecek. ${origin} Reviewer incelemedi ve hiçbir yerde çalıştırılmadı.`,
+    attention: [], assumptions: c.assumptions, worktree: wt, canRevise: true,
+  });
+  if (d.action !== "approve") {
+    undo();
+    if (d.action === "revise" && d.comment.trim()) return d.comment.trim();
+    log.info("Script'ler repoya eklenmedi; devir paketinde.");
+    return undefined;
+  }
+  ensureHookHelpers(c.root, wt);
+  const trailer = summary.backend === "cursor" ? CURSOR_CO_AUTHOR : "Co-Authored-By: Claude <noreply@anthropic.com>";
+  const msg = ["chore(db): elle çalıştırılacak script eklendi", "", ...rels.map((r) => `- ${r}`), ...(c.jira ? ["", `Jira: ${c.jira}`] : []), "", trailer].join("\n");
+  const steps = [git(["add", "--", ...rels], wt), git(["commit", "-q", "-m", msg], wt)];
+  const failed = steps.find((s) => s.code !== 0);
+  const chk = !failed && cfg.commands.commitCheck ? runConfigured(cfg.commands.commitCheck.replace(/\{\{base\}\}/g, baseSha), wt) : undefined;
+  const same = !failed && files.every((f) => git(["show", `HEAD:${f.rel}`], wt).stdout.replace(/\r/g, "").trim() === f.body.replace(/\r/g, "").trim());
+  if (failed || (chk && chk.code !== 0) || !same) {
+    const why = failed ? failed.stderr.trim() : !same ? "commit hook'u script'i değiştirdi" : `commit kontrolü: ${(chk!.stdout + chk!.stderr).trim()}`;
+    undo();
+    const w = `Script repoya commit'lenemedi (${why.split("\n").slice(-2).join(" / ")}); devir paketinde.`;
+    summary.warnings.push(w);
+    return void log.warn(w);
+  }
+  nc.files = rels;
+  summary.userApproved = true;
+  summary.commits = gitOk(["log", "--format=%h %s", `${baseSha}..HEAD`], wt).split("\n").filter(Boolean);
+  log.ok(`Script repoya eklendi: ${rels.join(", ")}`);
+  return undefined;
+}
+
+/** Ana branch'i origin'e gönderir; sonucu ve uyarıyı özete yazar */
+function pushMain(root: string, branch: string, baseBranch: string, s: RunSummary, log: Logger): void {
+  const links = remoteLinks(root);
+  const p = git(["push", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`], root);
+  if (p.code === 0) {
+    s.pushed = true;
+    s.branchUrl = links?.branch(branch);
+    s.prUrl = links?.pr(branch, baseBranch);
+    log.ok(`Push edildi: origin/${branch}`);
+    return;
+  }
+  const w = `Push başarısız: ${p.stderr.trim().split("\n").slice(-2).join(" / ")}`;
+  s.warnings.push(w);
+  log.warn(w);
+}
+
+/** Devir paketini yazar; yazılamazsa işin sonucunu etkilemez */
+function handoff(s: RunSummary, log: Logger, h: Pick<HandoffInput, "root" | "title" | "repos"> & Partial<HandoffInput>): void {
+  const last = s.checks.at(-1) ?? [];
+  const verdict = s.phases.filter((p) => p.role === "reviewer" && p.verdict).at(-1)?.verdict;
+  try {
+    s.handoff = writeHandoff({
+      id: s.id, jiraKey: s.jiraKey, branch: s.branch, manual: manualItems(s),
+      state: [...last.map((c) => `${c.repo ? `[${c.repo}] ` : ""}${c.name}: ${c.status === "ok" ? "geçti" : c.status === "fail" ? "KIRMIZI" : "atlandı"} — ${c.summary}`), ...(verdict ? [`reviewer: ${verdict}`] : [])],
+      ...h,
+    });
+    log.ok(`Devir paketi: ${s.handoff}`);
+  } catch (e) {
+    log.warn(`Devir paketi yazılamadı: ${(e as Error).message}`);
+  }
+}
+
+/** İş durdu (developer en az bir kez çalıştı): o ana kadarki her şey devredilebilir hâle getirilir. Hata mesajına eklenecek satırı döner. */
+function handoffOnFail(s: RunSummary, log: Logger, reason: string, h: { root: string; wt: string; baseSha: string; X: string[]; related: RelatedRepo[]; taskFile: string; planFile: string; summaryFile: string }): string {
+  s.handoff = undefined;
+  handoff(s, log, {
+    root: h.root, title: taskTitle(h.taskFile, s.id), reason, resumable: true, planFile: h.planFile, summaryFile: h.summaryFile,
+    repos: [{ name: path.basename(h.root), wt: h.wt, baseSha: h.baseSha, exclude: h.X }, ...relatedForHandoff(h.related)],
+  });
+  return s.handoff ? `\n  Elle devam etmek ya da devretmek için: ${s.handoff}` : "";
+}
+
+const relatedForHandoff = (related: RelatedRepo[]) => related.filter((r) => r.editable && r.hasChanges() && r.s.baseSha).map((r) => ({ name: r.name, wt: r.s.wt, baseSha: r.s.baseSha!, exclude: r.s.linkDirs }));
+
+function taskTitle(taskFile: string, fallback: string): string {
+  const l = fs.existsSync(taskFile) ? readText(taskFile).split("\n").find((x) => x.startsWith("# ")) : undefined;
+  return l ? l.replace(/^#\s+(Görev:\s*)?/i, "").trim() : fallback;
+}
+
+/** Derlemenin değiştirdiği, bu işle ilgisi olmayan dosyaları geri alır (bkz. buildArtifacts) */
+export function dropBuildArtifacts(wt: string, baseWt: string, X: string[], log?: Logger): string[] {
+  const files = buildArtifacts(wt, baseWt, X);
+  for (const f of files) {
+    if (git(["ls-files", "--error-unmatch", "--", f], wt).code === 0) git(["checkout", "HEAD", "--", f], wt);
+    else fs.rmSync(path.join(wt, f), { force: true });
+  }
+  if (files.length) log?.info(`  Derlemenin ürettiği ${files.length} dosya geri alındı (bu işle ilgisi yok): ${files.slice(0, 5).join(", ")}${files.length > 5 ? " …" : ""}`);
+  return files;
 }
 
 /** Yorumun altına: kim başlattı, hangi araç ve hangi modellerle yapıldı */
@@ -390,7 +526,7 @@ const redTestItems = (s: RunSummary): AttentionItem[] =>
   s.redTests ? [{ from: "reviewer", kind: "skipped", text: `Testler kırmızı, iş bu hâliyle onayına geldi: ${s.redTests}` }] : [];
 
 /** Plan onayında: onaylanırsa developer çalışmayacak */
-export const NO_CODE_NOTICE = "Plana göre bu iş kod değişikliği gerektirmiyor. Onaylarsan developer çalışmaz; iş elle yapılacaklar listesiyle biter. Kod gerekiyorsa yorum yaz.";
+export const NO_CODE_NOTICE = "Plana göre bu iş kod değişikliği gerektirmiyor. Onaylarsan developer çalışmaz; varsa script repoya eklenmek üzere sana gösterilir, iş elle yapılacaklar listesiyle biter. Kod gerekiyorsa yorum yaz.";
 
 /** Plan turunda en fazla kaç kez yorumla yenileme yapılır */
 export const MAX_PLAN_ROUNDS = 5;
@@ -426,6 +562,8 @@ export interface RunSummary {
   related?: RelatedSummary[];
   /** Ana repoda değişiklik var mı (sadece ilgili repoda değişiklik olabilir) */
   mainChanged?: boolean;
+  /** Devir paketi (DEVIR.md): iş yarıda kaldıysa ya da elle yapılacak adım varsa */
+  handoff?: string;
   /** Testler kırmızıyken onaya gelen iş: hangi testler (yeşile dönünce silinir) */
   redTests?: string;
   /** İş kod değişikliği gerektirmiyor (plan böyle diyor): developer çalışmadı, adımlar elle yapılacak */
@@ -503,9 +641,9 @@ export interface RunSummary {
  * Ajanın çağırdığı kontrol araçları (run_tests, typecheck, lint): flowloop'un her turdan sonra çalıştırdığı
  * kontrollerin aynısı, değişen dosyaların o anki hâline göre. Cursor'da yok (araçlar MCP ile verilir).
  */
-function makeCheckTools(sw: Stopwatch, checks: ScopedChecks, changed: () => string[], atBase: (f: string[]) => string[], cfg: ReturnType<typeof loadConfig>): CheckTools {
+function makeCheckTools(sw: Stopwatch, checks: ScopedChecks, changed: () => string[], atBase: (f: string[]) => string[], cfg: ReturnType<typeof loadConfig>, clean: () => void = () => {}): CheckTools {
   const personal = cfg.redact.personal;
-  const out = (r: CheckResult) => renderReport([r], { personal }) + (r.status === "ok" ? "" : "\n(Bu sonuç flowloop'un tur sonundaki kontrolüyle aynıdır.)");
+  const out = (r: CheckResult) => (clean(), renderReport([r], { personal })) + (r.status === "ok" ? "" : "\n(Bu sonuç flowloop'un tur sonundaki kontrolüyle aynıdır.)");
   return {
     tests: () => out(sw.time("testler (ajan)", "check", () => checks.tests(changed(), atBase(changed())))),
     typecheck: cfg.commands.typecheck ? () => out(sw.time("tip kontrolü (ajan)", "check", () => checks.typecheck(changed()))) : undefined,
@@ -949,13 +1087,14 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const fail = (msg: string): never => {
     summary.status = "failed";
     summary.error = msg;
+    const handed = !summary.phases.some((p) => p.role === "developer") ? "" : handoffOnFail(summary, log, msg, { root, wt, baseSha, X: cfg.linkDirs, related, taskFile: files.task, planFile: files.plan, summaryFile: files.summary });
     stampDuration();
     const rep = timingReport(summary.timings ?? [], summary.durationMs ?? 0);
     if (rep) log.info("\n" + rep);
     appendHistory(root, summary, now());
     log.info("\n" + qualityReport(computeQuality(summary)));
     saveSummary();
-    throw new FlowloopError(`${msg}\n  Çalışma alanı incelemen için bırakıldı: ${wt}`);
+    throw new FlowloopError(`${msg}${handed}\n  Çalışma alanı incelemen için bırakıldı: ${wt}`);
   };
 
   // bağımlılıklar: lock dosyası base ile aynıysa repodakini bağla, değilse kur
@@ -1001,7 +1140,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const checks = new ScopedChecks(cfg, wt, baseWt, opts.checkRunner);
   const changed = () => changedExisting(wt, X);
   const atBase = (fs_: string[]) => fs_.filter((f) => fs.existsSync(path.join(baseWt, f)));
-  const checkTools = opts.backend === "cursor" ? undefined : makeCheckTools(sw, checks, changed, atBase, cfg);
+  const checkTools = opts.backend === "cursor" ? undefined : makeCheckTools(sw, checks, changed, atBase, cfg, () => void dropBuildArtifacts(wt, baseWt, X));
   vars.checkTools = !!checkTools;
 
   // ───────────── bağımlı repolar ─────────────
@@ -1229,19 +1368,37 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   }
 
   // ───────────── kod değişikliği gerekmeyen iş ─────────────
-  const noCode = parseNoCode(readText(files.plan));
-  if (noCode) {
+  let noCode = parseNoCode(readText(files.plan), taskText);
+  for (let round = 1; noCode; round++) {
+    // script'ler önce repoya önerilir; yorum gelirse analist planı günceller
+    const comment = await commitScripts(noCode, {
+      cfg, root, wt, baseSha, X, name: `${jira ? `${jira}_` : ""}${slug}`, jira, round, summary, review: opts.reviewChanges, assumptions: extractAssumptions(readText(files.plan)), log,
+    });
+    if (comment && round < MAX_PLAN_ROUNDS) {
+      summary.planFeedback.push({ round, comment });
+      log.step(`ANALİST  (yorumunla script'i güncelliyor — ${round}. tur)`);
+      await runAnalist(comment);
+      await resolveQuestions();
+      noCode = parseNoCode(readText(files.plan), taskText);
+      continue;
+    }
     const tDeliver = Date.now();
     summary.status = "success";
     git(["worktree", "remove", "--force", baseWt], root);
     git(["worktree", "remove", "--force", wt], root);
     // boş branch bırakma (toplu çalışmada önceki görevlerin branch'i silinmez)
-    if (!summary.batch?.continued) git(["branch", "-D", branch], root);
-    if (!summary.batch) summary.branch = undefined;
+    if (!noCode.files) {
+      if (!summary.batch?.continued) git(["branch", "-D", branch], root);
+      if (!summary.batch) summary.branch = undefined;
+    }
     for (const r of related) r.removeWorktrees();
     saveSummary();
+    if (noCode.files && cfg.push && !opts.noPush) {
+      if (git(["remote", "get-url", "origin"], root).code === 0) pushMain(root, branch, baseBranch, summary, log);
+      else summary.warnings.push("push atlandı: origin remote'u yok");
+    }
     await deliverNoCode(summary, noCode, {
-      plan: readText(files.plan), summaryFile: files.summary, jira, jiraBase, comment: cfg.jira.comment, personal: cfg.redact.personal, jiraOpts: opts.jira, log,
+      root, title: taskTitle(files.task, summary.id), planFile: files.plan, plan: readText(files.plan), summaryFile: files.summary, jira, jiraBase, comment: cfg.jira.comment, personal: cfg.redact.personal, jiraOpts: opts.jira, log,
     });
     sw.add({ step: "elle yapılacaklar, Jira", kind: "deliver", ms: Date.now() - tDeliver });
     saveSummary();
@@ -1320,6 +1477,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   log.step("2/3 DEVELOPER ⇄ REVIEWER  (geliştirir/inceler — commit atamaz)");
   const editMatch = picomatch(cfg.paths.edit, { dot: true });
   const assertDevScope = (who: string) => {
+    dropBuildArtifacts(wt, baseWt, X); // derlemenin yazdığı dosya kapsam ihlali sayılmaz
     if (headSha(wt) !== baseSha) fail(`${who} commit attı! Rol ihlali.`);
     const outside = changedPaths(wt, X).filter((p) => !editMatch(p));
     if (outside.length) fail(`${who} izinli yollar dışında değişiklik yaptı: ${outside.join(", ")}`);
@@ -1412,10 +1570,15 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
         continue;
       }
 
+      if (dropBuildArtifacts(wt, baseWt, X, log).length && !changed().length && !related.some((r) => r.hasChanges())) {
+        feedback = "Hiçbir dosya değişmedi (tek fark derlemenin ürettiği dosyalardı, geri alındı). Görevi uygula.";
+        continue;
+      }
       const beforeReview = workingTreeHash(wt, X);
       const relatedBefore = related.map((r) => r.treeHash());
       const r = await call(roles.reviewer, "gelistir", budget - gelistirSpent, { checks: report, redTests: summary.redTests ?? "", userRequests, relatedChanges: relatedChanges(related), previousReview: prevReview ? clipReport(prevReview) : "" }, turn);
       gelistirSpent += r.costUsd;
+      dropBuildArtifacts(wt, baseWt, X); // reviewer testleri koştururken derleme yine üretmiş olabilir
       if (workingTreeHash(wt, X) !== beforeReview) fail("Reviewer gerçek dosyaları değiştirdi! Rol ihlali.");
       if (related.some((x, k) => x.treeHash() !== relatedBefore[k])) fail("Reviewer ilgili repodaki dosyaları değiştirdi! Rol ihlali.");
       if (headSha(wt) !== baseSha) fail("Reviewer commit attı! Rol ihlali.");
@@ -1563,7 +1726,7 @@ interface CommitCtx {
   committer: RoleSpec;
   log: Logger;
   opts: RunOptions;
-  files: { summary: string };
+  files: { summary: string; task: string; plan: string };
   taskText?: string;
   related?: RelatedRepo[];
   runRoot?: string;
@@ -1700,7 +1863,13 @@ async function commitAndDeliver(ctx: CommitCtx): Promise<RunSummary> {
   summary.mainChanged = mainChanged;
   const hooks = fs.existsSync(path.join(wt, ".husky")) ? " Commit hook'u (husky/lint-staged) dosya değiştirmiş olabilir." : "";
   const cancelled = (text: string) => {
-    if (/COMMIT İPTAL/i.test(text)) fail(`Committer iptal etti: ${text.split("\n").find((l) => /COMMIT İPTAL/i.test(l))}`);
+    const at = text.search(/COMMIT İPTAL/i);
+    if (at < 0) return;
+    const why = text.slice(at).replace(/^COMMIT İPTAL\s*:?\s*/i, "").trim().slice(0, 1200);
+    // sürdürünce aynı yerde takılmasın: onay ekranı bu nedenle birlikte yeniden gelir
+    summary.userApproved = false;
+    summary.attention = [{ from: "reviewer", kind: "review", tag: "fix", text: `Committer commit'i durdurdu: ${why}` }, ...(summary.attention ?? []).filter((a) => !a.text.startsWith("Committer commit'i durdurdu"))];
+    fail(`Committer iptal etti: ${why}\n  Sürdürünce onay ekranı bu notla yeniden gelir; düzelttirebilir ya da onaylayabilirsin: flowloop resume ${summary.id}`);
   };
   // iş kırılımı: her görev ayrı commit (görevin onaylandığı andaki içerikle)
   const groups = mainChanged && summary.breakdown ? commitGroups(wt, baseSha, summary.breakdown.tasks, approved) : [];
@@ -1713,6 +1882,7 @@ async function commitAndDeliver(ctx: CommitCtx): Promise<RunSummary> {
   const tDeliver = Date.now();
   if (mainChanged && headSha(wt) === baseSha) fail("Committer hiç commit atmadı.");
   if (!mainChanged && headSha(wt) !== baseSha) fail("Ana repoda değişiklik yokken commit atıldı.");
+  dropBuildArtifacts(wt, baseWt, X); // commit hook'u derleme çalıştırmış olabilir
   const leftover = statusPorcelain(wt, X);
   if (leftover.length) fail(`Commit sonrası değişiklik kaldı: ${leftover.map((l) => l.slice(3)).slice(0, 10).join(", ")}.${hooks}`);
   if (gitOk(["rev-parse", "HEAD^{tree}"], wt) !== approved) {
@@ -1749,6 +1919,13 @@ async function commitAndDeliver(ctx: CommitCtx): Promise<RunSummary> {
   summary.related = related.map((x) => x.s);
 
   summary.status = "success";
+  // elle yapılacak adım kaldıysa çalışma kopyası silinmeden devir paketi çıkarılır
+  if (manualItems(summary).length) {
+    handoff(summary, log, {
+      root, title: taskTitle(files.task, summary.id), committed: true, planFile: files.plan, summaryFile: files.summary,
+      repos: [{ name: path.basename(root), wt, baseSha, exclude: X }, ...related.filter((r) => r.s.commits?.length && r.s.baseSha).map((r) => ({ name: r.name, wt: r.s.wt, baseSha: r.s.baseSha!, exclude: r.s.linkDirs }))],
+    });
+  }
   // Başarılı: branch kalır, worktree'ler kaldırılır → kullanıcı branch'e kendi repo'sunda geçebilir
   git(["worktree", "remove", "--force", baseWt], root);
   git(["worktree", "remove", "--force", wt], root);
@@ -1771,17 +1948,7 @@ async function commitAndDeliver(ctx: CommitCtx): Promise<RunSummary> {
     summary.related = related.map((x) => x.s);
   }
   if (cfg.push && hasOrigin && !opts.noPush && mainChanged) {
-    const p = git(["push", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`], root);
-    if (p.code === 0) {
-      summary.pushed = true;
-      summary.branchUrl = links?.branch(branch);
-      summary.prUrl = links?.pr(branch, baseBranch);
-      log.ok(`Push edildi: origin/${branch}`);
-    } else {
-      const w = `Push başarısız: ${p.stderr.trim().split("\n").slice(-2).join(" / ")}`;
-      summary.warnings.push(w);
-      log.warn(w);
-    }
+    pushMain(root, branch, baseBranch, summary, log);
   } else if (cfg.push && !hasOrigin) {
     summary.warnings.push("push atlandı: origin remote'u yok");
   }
@@ -1861,6 +2028,10 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
   gitOk(["reset", "-q"], wt); // stage'i temizle
   const related = (summary.related ?? []).filter((r) => fs.existsSync(r.wt)).map((r) => RelatedRepo.fromSummary(r, opts.checkRunner));
   for (const r of related) r.softReset();
+  // onaylanmış içerikte derleme artığı kaldıysa (committer bu yüzden iptal etmiş olabilir) onay düşmeden çıkarılır
+  if (summary.approvedTree && !summary.breakdown && workingTreeHash(wt, X) === summary.approvedTree && dropBuildArtifacts(wt, baseWt, X, log).length) {
+    summary.approvedTree = workingTreeHash(wt, X);
+  }
   const current = workingTreeHash(wt, X);
   /** İçerik onaydan sonra değiştiyse reviewer'a verilecek fark (tam inceleme yerine) */
   let deltaReview = "";
@@ -1911,18 +2082,19 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
   const fail = (msg: string): never => {
     summary.status = "failed";
     summary.error = msg;
+    const handed = !summary.phases.some((p) => p.role === "developer") ? "" : handoffOnFail(summary, log, msg, { root, wt, baseSha, X: cfg.linkDirs, related, taskFile: files.task, planFile: files.plan, summaryFile: files.summary });
     stampDuration();
     const rep = timingReport(summary.timings ?? [], summary.durationMs ?? 0);
     if (rep) log.info("\n" + rep);
     appendHistory(root, summary, opts.now?.() ?? new Date());
     log.info("\n" + qualityReport(computeQuality(summary)));
     saveSummary();
-    throw new FlowloopError(`${msg}\n  Çalışma alanı incelemen için bırakıldı: ${wt}`);
+    throw new FlowloopError(`${msg}${handed}\n  Çalışma alanı incelemen için bırakıldı: ${wt}`);
   };
   summary.error = undefined;
   const changed = () => changedExisting(wt, X);
   const resumeChecks = new ScopedChecks(cfg, wt, baseWt, opts.checkRunner);
-  const checkTools = opts.backend === "cursor" || summary.backend === "cursor" ? undefined : makeCheckTools(sw, resumeChecks, changed, (l) => l.filter((f) => fs.existsSync(path.join(baseWt, f))), cfg);
+  const checkTools = opts.backend === "cursor" || summary.backend === "cursor" ? undefined : makeCheckTools(sw, resumeChecks, changed, (l) => l.filter((f) => fs.existsSync(path.join(baseWt, f))), cfg, () => void dropBuildArtifacts(wt, baseWt, X));
   vars.checkTools = !!checkTools;
   const mutant = cfg.mutation.enabled
     ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install)
@@ -1962,6 +2134,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     if (!fs.existsSync(baseWt)) throw new FlowloopError(`Base kopya yok: ${baseWt}`);
     const editMatch = picomatch(cfg.paths.edit, { dot: true });
     const assertScope = (who: string) => {
+    dropBuildArtifacts(wt, baseWt, X); // derlemenin yazdığı dosya kapsam ihlali sayılmaz
       if (headSha(wt) !== baseSha) fail(`${who} commit attı! Rol ihlali.`);
       const outside = changedPaths(wt, X).filter((p) => !editMatch(p));
       if (outside.length) fail(`${who}: izinli yollar dışında değişiklik var: ${outside.join(", ")}`);
@@ -2043,6 +2216,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
         feedback = `OTOMATİK KONTROLLER başarısız (reviewer'a gidilmedi). Sadece bu işle gelen sorunlar:\n${report}`;
         continue;
       }
+      dropBuildArtifacts(wt, baseWt, X, log);
       const before = workingTreeHash(wt, X);
       const relatedBefore = related.map((x) => x.treeHash());
       // içerik onaydan sonra değiştiyse ve developer henüz bir şey değiştirmediyse: sadece fark incelenir
@@ -2055,6 +2229,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
         previousReview: !delta && prevReview ? clipReport(prevReview) : "",
         userRequests,
       });
+      dropBuildArtifacts(wt, baseWt, X);
       if (workingTreeHash(wt, X) !== before) fail("Reviewer gerçek dosyaları değiştirdi! Rol ihlali.");
       if (related.some((x, k) => x.treeHash() !== relatedBefore[k])) fail("Reviewer ilgili repodaki dosyaları değiştirdi! Rol ihlali.");
       if (headSha(wt) !== baseSha) fail("Reviewer commit attı! Rol ihlali.");

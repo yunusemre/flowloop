@@ -6,6 +6,16 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.19.0 — 2026-12-23
+
+### Yeni
+- **Devir paketi.** İş durursa ya da bittiğinde elle yapılacak adım kaldıysa her şey tek klasöre çıkarılır: `<proje>/.flowloop/teslim/<çalıştırma>/`. İçinde `DEVIR.md` (neden durdu, elle yapılacaklar, uygulama komutları, kontrollerin durumu), çalıştırılacak script'ler, değişen dosyaların son hâli, patch ve plan var. flowloop olmadan da devam edilebilir. Yolu hata mesajında, bitiş ekranında ve sohbette yazar; `flowloop clean` silmez.
+- **Kod gerektirmeyen işin script'i repoya girer.** Analist elle çalıştırılacak SQL ya da kabuk script'ini plana tam olarak yazar; flowloop onu `scriptDir` klasörüne (varsayılan `db/scripts/`) koyar, sana gösterir ve onaylarsan branch'e commit'leyip push'lar. Görevdeki script'ten farklıysa uyarır. Onaylamazsan ya da onaylayacak kimse yoksa repo değişmez, script devir paketinde kalır. Kapatmak için `scriptDir: false`. flowloop script'i hiçbir durumda çalıştırmaz.
+
+### Düzeltme
+- **Derlemenin ürettiği dosyalar commit'i durduruyordu.** Repoda izlenen ve build'in yeniden yazdığı dosyalar (ör. XML dokümantasyonu) base kopyada da birebir aynı değiştiyse geri alınır. Bu yüzden yarıda kalmış çalıştırmalar da sürdürülebilir.
+- **Committer iptal edince sürdürmek aynı yerde takılıyordu.** Artık onay ekranı committer'ın gerekçesiyle yeniden gelir: düzelttirebilir, değişiklik isteyebilir ya da onaylayabilirsin.
+
 ## 1.18.1 — 2026-12-23
 
 ### Düzeltme

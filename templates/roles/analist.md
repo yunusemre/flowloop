@@ -33,7 +33,8 @@ Görevde "## Son yorumlar" bölümü varsa yorumların HEPSİNİ oku; açıklama
   ilgili AK'nın altına "Varsayım: ..." diye yaz; ürün kararı gerektiriyorsa açık soru yap.
 - flowloop'un önceki çalıştırmalarda yazdığı yorumlar da dahildir: orada yapılan işi, sorulan soruları ve verilen
   cevapları dikkate al; yapılmış işi tekrar planlama. O işin bu kopyada olup olmadığını koddan doğrula.
-- Bir yorumda SQL, script ya da örnek varsa yeniden yazma; uygunluğunu kontrol edip yazarı ve tarihiyle ona atıf yap.
+- Bir yorumda SQL, script ya da örnek varsa baştan yazma; uygunluğunu kontrol edip yazarı ve tarihiyle ona atıf yap
+  (elle çalıştırılacaksa tam metnini "## Kod değişikliği" bölümüne de koy).
 
 Mevcut kodu oku ve planı `{{planFile}}` dosyasına yaz. Başlıklar:
 
@@ -68,13 +69,20 @@ Mevcut davranışı bozma riski, sınır değerler, kurallardaki ilgili maddeler
 Projede önceden var olan hatalar (tip, lint, kırık testler) kapsam dışıdır; planlama.
 
 ## Kod değişikliği
-Bu bölümü SADECE iş hiçbir repoda tek bir dosya değişikliği bile gerektirmiyorsa yaz (ör. veritabanında elle
+Bu bölümü SADECE iş uygulama kodunda, testlerde ya da ayarlarda hiçbir değişiklik gerektirmiyorsa yaz (ör. veritabanında elle
 çalıştırılacak SQL, yönetim panelinden yapılacak ayar). Yazarsan developer çalıştırılmaz ve iş elle yapılacaklar
 listesiyle biter. Tam olarak şu biçimde:
 Gerekmiyor: <tek cümle neden>
 - <elle yapılacak adım: nerede, ne, nasıl doğrulanır>
 - <sonraki adım>
-Projede bu tür değişiklikler dosya olarak tutuluyorsa (ör. migration ya da SQL script klasörü) kod değişikliği
+Elle çalıştırılacak bir script varsa (SQL, kabuk) adımların altına TAM metnini dili yazılı bir kod bloğu olarak koy
+(```sql gibi); "yorumdaki script" deyip geçme, kısaltma: flowloop onu kullanıcının onayıyla repoya dosya olarak ekler. Bu dosya
+için developer işi ya da test planlama.
+- Görevde ya da yorumda hazır script varsa birebir kopyala. Değiştirmen gerekiyorsa neyi neden değiştirdiğini adımlara yaz.
+- Hazır script yoksa ve görev istiyorsa sen yaz. Veri değiştiriyorsa: önce mevcut değerleri gösteren SELECT, transaction,
+  etkilenen satır sayısı kontrolü (beklenenden farklıysa ROLLBACK), sonda doğrulama sorgusu.
+- Tablo ve sütun adlarını görevden ya da koddan doğrula; doğrulayamadığını uydurma, açık soru sor.
+Değişiklik projenin kendiliğinden çalışan migration'larıyla yapılıyorsa (ör. EF Core, Flyway) kod değişikliği
 GEREKİR: bölümü yazma. Emin değilsen de yazma; açık soru sor. Yazdıysan iş kırılımı yazma ve hiçbir repoyu
 "yazılabilir" yapma.
 

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentRequest, AgentResult, AgentRunner } from "../src/agent.js";
-import { gitOk, sh } from "../src/git.js";
+import { gitOk, sh, workingTreeHash } from "../src/git.js";
 import { silentLogger } from "../src/log.js";
 import { MutantSandbox } from "../src/mutant.js";
 import { FlowloopError, runTask, type ChangeDecision, type ChangeReviewInfo, type PlanDecision, type ScopeReviewInfo } from "../src/orchestrator.js";
@@ -1640,4 +1640,132 @@ test("kırmızı testle duran iş sürdürülünce uyarıyla onaya gelir; düzel
     assert.equal(!!s.redTests, !fixed);
     assert.equal(info!.attention.some((a) => /^Testler kırmızı/.test(a.text)), !fixed);
   }
+});
+
+test("committer iptal ederse devir paketi çıkar; sürdürünce onay ekranı gerekçeyle yeniden gelir", async () => {
+  const root = makeRepo("");
+  const review = { reviewChanges: async (): Promise<ChangeDecision> => ({ action: "approve" }) };
+  let err = "";
+  try {
+    await runTask({ root, taskFile: ".flowloop/tasks/ekspres.md", agent: new FakeAgent({ ...good, committer: () => "COMMIT İPTAL: x.xml ilgisiz:\nderleme çıktısı" }), log: silentLogger(), noFetch: true, ...review });
+  } catch (e) {
+    err = (e as Error).message;
+  }
+  assert.match(err, /Committer iptal etti: x\.xml ilgisiz:\nderleme çıktısı/);
+  const md = /devretmek için: (.+DEVIR\.md)/.exec(err)![1];
+  assert.match(fs.readFileSync(md, "utf8"), /# Devir: Ekspres teslimat[\s\S]*x\.xml ilgisiz[\s\S]*src\/fiyat\.js/);
+  const id = /flowloop resume (\S+)/.exec(err)![1];
+  let seen: ChangeReviewInfo | undefined;
+  const s = await resumeRun({ root, resume: id, taskFile: "", agent: new FakeAgent(good), log: silentLogger(), noPush: true, reviewChanges: async (i) => ((seen = i), { action: "approve" }) });
+  assert.match(seen!.attention[0].text, /Committer commit'i durdurdu: x\.xml ilgisiz/);
+  assert.equal(s.status, "success");
+});
+
+test("derlemenin değiştirdiği izlenen dosya commit'e girmez; eskiden bu yüzden iptal edilen iş onay sorulmadan sürer", async () => {
+  // tip kontrolü "derleme" gibi davranır: izlenen api.xml'i yeniden yazar
+  const repoOpts = { files: { "api.xml": "eski\n" }, commands: `  testRelated: "node --test {{testFiles}}"\n  typecheck: "echo build > api.xml"` };
+  const { s, root } = await run({ reviewer: (req) => (W(req, "api.xml", "build\n"), "VERDICT: PASS") }, "", 0.1, repoOpts);
+  assert.equal(s!.status, "success");
+  assert.equal(gitOk(["show", `${s!.branch}:api.xml`], root), "eski");
+
+  // eski sürümden kalan durum: onaylanan içerikte artık var, kullanıcı onaylamış, committer iptal etmiş
+  const r2 = makeRepo("", repoOpts);
+  await assert.rejects(runTask({ root: r2, taskFile: ".flowloop/tasks/ekspres.md", agent: new FakeAgent({ ...good, committer: () => "COMMIT İPTAL: api.xml" }), log: silentLogger(), noFetch: true, reviewChanges: async () => ({ action: "approve" }) }));
+  const work = path.join(r2, "..", path.basename(r2) + "-work", path.basename(r2));
+  const id = fs.readdirSync(work)[0];
+  const [wt, json] = [path.join(work, id, "wt"), path.join(work, id, "run.json")];
+  fs.writeFileSync(path.join(wt, "api.xml"), "build\n");
+  const rec = JSON.parse(fs.readFileSync(json, "utf8"));
+  fs.writeFileSync(json, JSON.stringify({ ...rec, userApproved: true, approvedTree: workingTreeHash(wt) }));
+  let asked = 0;
+  const agent = new FakeAgent(good);
+  const done = await resumeRun({ root: r2, resume: id, taskFile: "", agent, log: silentLogger(), noPush: true, reviewChanges: async () => (asked++, { action: "approve" }) });
+  assert.equal(done.status, "success");
+  assert.equal(asked, 0);
+  assert.deepEqual(agent.calls.map((c) => c.role), ["committer"]);
+  assert.equal(gitOk(["show", `${done.branch}:api.xml`], r2), "eski");
+});
+
+test("kod gerektirmeyen işin script'i devir paketinde dosya olarak bulunur", async () => {
+  const { s } = await run({ analist: (req) => void fs.writeFileSync(planFile(req), "# Plan\n\n## Kod değişikliği\nGerekmiyor: veri.\n- UAT'de çalıştır\n\n```sql\nUPDATE x SET a = 1;\n```\n") });
+  assert.equal(s!.status, "success");
+  assert.equal(fs.readFileSync(path.join(path.dirname(s!.handoff!), "scriptler", "1-script.sql"), "utf8"), "UPDATE x SET a = 1;\n");
+});
+
+const sqlPlan = (sql: string) => `# Plan\n\n## Kod değişikliği\nGerekmiyor: veri.\n- UAT'de çalıştır\n\n\`\`\`sql\n${sql}\n\`\`\`\n`;
+const noCodeRun = async (o: { decisions?: ChangeDecision[]; cfg?: string; analist?: Script; prep?: (root: string) => void }) => {
+  const root = makeRepo(`push: true\njira: { baseUrl: "https://kg.atlassian.net", comment: true }\n${o.cfg ?? ""}`);
+  // örnek repo sadece src ve test'e izin verir
+  if (!o.cfg?.includes("DAR")) fs.writeFileSync(path.join(root, ".flowloop/flowloop.yaml"), fs.readFileSync(path.join(root, ".flowloop/flowloop.yaml"), "utf8").replace('edit: ["src/**", "test/**"]', 'edit: ["**"]'));
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-origin-"));
+  gitOk(["init", "-q", "--bare"], bare);
+  gitOk(["remote", "add", "origin", bare], root);
+  gitOk(["push", "-q", "origin", "main"], root);
+  o.prep?.(root);
+  let posted = "";
+  const fetchFn = async (_u: string, init: any) => ((posted = JSON.parse(init.body).body), { ok: true, status: 201, json: async () => ({ id: "9" }), text: async () => "" });
+  const infos: ChangeReviewInfo[] = [];
+  const diffs: string[] = [];
+  const log = silentLogger();
+  const agent = new FakeAgent({ ...good, analist: o.analist ?? ((req) => void fs.writeFileSync(planFile(req), sqlPlan("UPDATE x SET a = 1;"))) });
+  const s = await runTask({
+    root, taskFile: ".flowloop/tasks/ekspres.md", agent, log, noFetch: true, jira: { fetchFn, email: "a", token: "t" },
+    reviewChanges: o.decisions ? async (i) => (infos.push(i), diffs.push(i.diff()), o.decisions!.shift()!) : undefined,
+  });
+  return { root, bare, s, agent, infos, diffs, posted };
+};
+
+test("kod gerektirmeyen işin script'i onayla repoya girer: branch, tek commit, push; Jira'da yolu yazar", async () => {
+  const { bare, s, agent, infos, diffs, posted } = await noCodeRun({ decisions: [{ action: "approve" }] });
+  const f = "db/scripts/KG-42_ekspres-teslimat.sql";
+  assert.equal(s.status, "success");
+  assert.deepEqual(agent.calls.map((c) => c.role), ["analist"]);
+  assert.deepEqual(s.noCode!.files, [f]);
+  assert.match(infos[0].reviewerNote, /Reviewer incelemedi ve hiçbir yerde çalıştırılmadı/);
+  assert.match(diffs[0], /UPDATE x SET a = 1;/);
+  assert.equal(s.pushed, true);
+  assert.equal(gitOk(["show", `${s.branch}:${f}`], bare), "UPDATE x SET a = 1;");
+  assert.equal(gitOk(["diff", "--name-only", "main", s.branch!], bare), f);
+  assert.equal(s.commits.length, 1);
+  assert.match(posted, /db\/scripts\/KG-42_ekspres-teslimat\.sql/);
+  assert.match(posted, /UAT'de çalıştır/);
+  assert.doesNotMatch(posted, /branch, commit ve PR yok/);
+  assert.match(fs.readFileSync(s.handoff!, "utf8"), /Repodaki yeri/);
+});
+
+test("script yorumla güncellenir, onaylanınca son hâli commit'lenir", async () => {
+  const { root, s, agent, diffs } = await noCodeRun({
+    decisions: [{ action: "revise", comment: "a = 2 olsun" }, { action: "approve" }],
+    analist: (req) => void fs.writeFileSync(planFile(req), sqlPlan(/a = 2 olsun/.test(req.prompt) ? "UPDATE x SET a = 2;" : "UPDATE x SET a = 1;")),
+  });
+  assert.equal(agent.calls.filter((c) => c.role === "analist").length, 2);
+  assert.match(diffs[1], /a = 2/);
+  assert.equal(gitOk(["show", `${s.branch}:${s.noCode!.files![0]}`], root), "UPDATE x SET a = 2;");
+  assert.equal(s.commits.length, 1);
+});
+
+test("script onaylanmazsa, onaylayan yoksa, kapalıysa ya da gizli bilgi içeriyorsa repo değişmez; script devir paketinde", async () => {
+  const cases: Parameters<typeof noCodeRun>[0][] = [
+    { decisions: [{ action: "cancel" }] },
+    {},
+    { decisions: [], cfg: "scriptDir: false" },
+    { decisions: [], cfg: "# DAR" },
+    { decisions: [], analist: (req) => void fs.writeFileSync(planFile(req), sqlPlan("-- Server=x;User Id=sa;Password=Gizli12345;\nSELECT 1;")) },
+  ];
+  for (const c of cases) {
+    const { root, bare, s } = await noCodeRun(c);
+    assert.equal(s.status, "success");
+    assert.equal(s.noCode!.files, undefined);
+    assert.equal(gitOk(["branch", "--list"], root).trim(), "* main");
+    assert.equal(gitOk(["branch", "--list"], bare).replace("*", "").trim(), "main");
+    assert.ok(fs.existsSync(path.join(path.dirname(s.handoff!), "scriptler", "1-script.sql")));
+  }
+});
+
+test("commit hook'u script commit'ini reddederse iş çökmez: branch kalmaz, uyarı ve devir paketi", async () => {
+  const { root, s } = await noCodeRun({ decisions: [{ action: "approve" }], prep: (r) => fs.writeFileSync(path.join(r, ".git/hooks/pre-commit"), "#!/bin/sh\necho olmaz >&2\nexit 1\n", { mode: 0o755 }) });
+  assert.equal(s.status, "success");
+  assert.match(s.warnings.join(), /commit'lenemedi.*olmaz/);
+  assert.equal(gitOk(["branch", "--list"], root).trim(), "* main");
+  assert.ok(s.handoff);
 });

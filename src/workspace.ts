@@ -375,7 +375,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
   const plan = readText(files.plan);
 
   // kod değişikliği gerekmiyorsa hiçbir repoda çalışma açılmaz; iş elle yapılacaklar listesiyle biter
-  const noCode = parseNoCode(plan);
+  const noCode = parseNoCode(plan, taskText);
   if (noCode) {
     const s: RunSummary = {
       status: "success", id, projectDocs: [], commits: [], totalCostUsd: rec.costUsd, iterations: 0, checks: [], denials: [], warnings: [],
@@ -384,7 +384,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
       workspace: { dir, runId: id }, startedAt: rec.startedAt,
     };
     await deliverNoCode(s, noCode, {
-      plan, summaryFile: path.join(runRoot, "summary.md"), jira, jiraBase, comment: first.jira.comment, personal: first.redact.personal, jiraOpts: opts.jira, log,
+      root: dir, title: taskText.split("\n").find((l) => l.startsWith("# "))?.replace(/^#\s+(Görev:\s*)?/i, "").trim() ?? id, planFile: files.plan, plan, summaryFile: path.join(runRoot, "summary.md"), jira, jiraBase, comment: first.jira.comment, personal: first.redact.personal, jiraOpts: opts.jira, log,
     });
     s.finishedAt = now().toISOString();
     rec.status = "success";
