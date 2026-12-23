@@ -119,3 +119,30 @@ test("epic alt işleri: JQL araması, bitmemişler Jira sırasıyla", async () =
   assert.deepEqual(kids.map((k) => k.key), ["IDT-101", "IDT-102"]);
   await assert.rejects(epicChildren("bad key", "https://x.atlassian.net"), /Geçersiz/);
 });
+
+test("yorumlar: en yeni 20'si alınır (flowloop'unkiler dahil), atlananlar yazılır; kayıtta eksikse yorum ucundan çekilir", async () => {
+  const c = (n: number, text = `yorum-${n}.`) => ({ author: { displayName: "Ali" }, created: `2026-10-${String(n).padStart(2, "0")}T10:00:00.000+0300`, body: text });
+  const all = Array.from({ length: 23 }, (_, i) => c(i + 1, i === 22 ? "🤖 Claude ile hazırlandı — flowloop" : undefined));
+  const withComments = (comment: unknown) => ({ ...issue, fields: { ...issue.fields, comment } });
+
+  const i = await fetchIssue("PROJ-1234", "https://x.atlassian.net", { email: "a", token: "t", fetchFn: fakeFetch(200, withComments({ comments: all, total: 23 })) });
+  assert.equal(i.comments.length, 20);
+  assert.equal(i.omittedComments, 3);
+  const md = issueToTask(i, new Date());
+  assert.match(md, /Daha eski 3 yorum alınmadı/);
+  assert.doesNotMatch(md, /yorum-3\./);
+  assert.ok(md.indexOf("yorum-4.") < md.indexOf("yorum-22."), "eskiden yeniye");
+  assert.match(md, /🤖 Claude ile hazırlandı — flowloop/);
+
+  // kayıt sadece ilk 5 yorumu veriyor: en yeniler ayrıca, yeniden eskiye gelir
+  const urls: string[] = [];
+  const fetchFn = async (url: string) => {
+    urls.push(url);
+    const body = url.includes("/comment?") ? { comments: [...all].reverse().slice(0, 20), total: 23 } : withComments({ comments: all.slice(0, 5), total: 23 });
+    return { ok: true, status: 200, json: async () => body, text: async () => "" };
+  };
+  const j = await fetchIssue("PROJ-1234", "https://x.atlassian.net", { email: "a", token: "t", fetchFn });
+  assert.match(urls[1], /\/issue\/PROJ-1234\/comment\?orderBy=-created&maxResults=20$/);
+  assert.deepEqual(j.comments, i.comments);
+  assert.equal(j.omittedComments, 3);
+});
