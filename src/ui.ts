@@ -1226,6 +1226,9 @@ function doneText(s: RunSummary): string {
     return [
       `Bitti: kod değişikliği gerekmedi, developer çalışmadı.${s.noCode.reason ? ` ${s.noCode.reason}` : ""}`,
       ...(s.noCode.manual.length ? ["", "Elle yapılacaklar:", ...s.noCode.manual.map((t) => `[ ] ${t}`), ""] : []),
+      ...(s.noCode.files?.length ? [`Script repoya eklendi (flowloop çalıştırmadı): ${s.noCode.files.join(", ")}`, `Branch: ${s.branch}${s.pushed ? " (push edildi)" : " (push edilmedi)"}`, ...(s.prUrl ? [`PR aç: ${s.prUrl}`] : []), ""] : []),
+      ...(s.noCode.files?.length ? [] : s.noCode.scripts ?? []).flatMap((x) => [`Script (${x.lang || "metin"}):`, x.body.length > 8000 ? x.body.slice(0, 8000) + "\n…(devamı devir paketinde)" : x.body, ""]),
+      ...(s.handoff ? [`Devir paketi: ${s.handoff}`] : []),
       ...(s.jiraCommentUrl ? [`Jira: ${s.jiraCommentUrl}`] : []),
       ...(s.backend === "cursor" ? [] : [`$${s.totalCostUsd.toFixed(2)}`]),
       ...s.warnings.map((w) => `! ${w}`),
@@ -1242,6 +1245,7 @@ function doneText(s: RunSummary): string {
     if (r.pushed) lines.push(`Push: origin/${r.branch}`);
     if (r.prUrl) lines.push(`PR aç: ${r.prUrl}`);
   }
+  if (s.handoff) lines.push(`Elle yapılacaklar ve devir paketi: ${s.handoff}`);
   if (s.jiraCommentUrl) lines.push(`Jira: ${s.jiraCommentUrl}`);
   const cost = s.backend === "cursor" ? "" : ` · $${s.totalCostUsd.toFixed(2)}`;
   lines.push(`${s.iterations} tur${cost}${s.durationMs ? ` · ${fmtDuration(s.durationMs)}` : ""}`);

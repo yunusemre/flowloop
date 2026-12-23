@@ -681,10 +681,11 @@ function printDone(root: string, s: RunSummary, log: ReturnType<typeof consoleLo
   log.step("BİTTİ");
   if (s.noCode) {
     console.log(`
-  Kod değişikliği gerekmedi; branch ve commit yok.${s.noCode.reason ? `\n  Neden   : ${s.noCode.reason}` : ""}
+  ${s.noCode.files?.length ? `Uygulama kodu değişmedi; script repoya eklendi (flowloop çalıştırmadı):\n${s.noCode.files.map((f) => `    ${f}`).join("\n")}\n  Branch  : ${s.branch}${s.pushed ? " (push edildi)" : ` (push edilmedi → git push -u origin ${s.branch})`}${s.prUrl ? `\n  PR aç   : ${s.prUrl}` : ""}` : "Kod değişikliği gerekmedi; branch ve commit yok."}${s.noCode.reason ? `\n  Neden   : ${s.noCode.reason}` : ""}
   Maliyet : ${s.backend === "cursor" ? "Cursor aboneliği (maliyet bildirilmez)" : "$" + s.totalCostUsd.toFixed(2)}
   Kayıt   : ${path.join(s.runDir!, "run.json")}${s.jiraCommentUrl ? `\n  Jira    : ${s.jiraCommentUrl}` : ""}`);
     if (s.noCode.manual.length) console.log(color.bold("\n  Elle yapılacaklar:") + "\n" + s.noCode.manual.map((t) => `    [ ] ${t.replace(/\n/g, "\n        ")}`).join("\n"));
+    if (s.handoff) console.log(`\n  Devir paketi${s.noCode.scripts?.length ? " (script'ler içinde)" : ""}: ${s.handoff}`);
     for (const w of s.warnings) console.log(color.yellow(`  ! ${w}`));
     return;
   }
@@ -696,7 +697,7 @@ function printDone(root: string, s: RunSummary, log: ReturnType<typeof consoleLo
 
   Push    : ${s.pushed ? `origin/${s.branch} ✓` : `yapılmadı → git push -u origin ${s.branch}`}${s.prUrl ? `\n  PR aç   : ${s.prUrl}` : ""}${s.jiraCommentUrl ? `\n  Jira    : ${s.jiraCommentUrl}` : ""}
 
-  İncele  : git checkout ${s.branch}   ya da   git diff ${s.baseSha!.slice(0, 7)}..${s.branch}
+${s.handoff ? `  Elle yapılacaklar ve devir paketi: ${s.handoff}\n` : ""}  İncele  : git checkout ${s.branch}   ya da   git diff ${s.baseSha!.slice(0, 7)}..${s.branch}
   Temizle : flowloop clean   (merge edildikten sonra)`);
   for (const w of s.warnings) console.log(color.yellow(`  ! ${w}`));
   if (s.triage?.length) {

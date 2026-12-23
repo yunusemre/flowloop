@@ -401,7 +401,7 @@ flowloop run .flowloop/tasks/durum-filtresi.md --approve-plan -v
 1. **Görev:** Jira kaydı, en yeni 20 yorumuyla (flowloop'un yazdıkları dahil) `.flowloop/tasks/PROJ-1234.md` dosyasına çekilir. Sonradan yazılan yorumlar için `--refresh` gerekir. Bu dosyayı düzenleyip tekrar çalıştırabilirsin; `--refresh` vermedikçe üzerine yazılmaz.
 2. **Çalışma alanı:** base branch'ten temiz bir kopya (git worktree) açılır. Senin çalışma klasörüne hiç dokunulmaz.
 3. **Plan:** analist planı yazar. Görevde ürün kararı gerektiren belirsizlik varsa planın **Açık sorular** bölümüne yazar; flowloop bunları sana sorar ve cevaplar plana işlenmeden geliştirmeye geçmez (bkz. [Açık sorular](#açık-sorular)). `--approve-plan` verdiysen planı okursun; onaylayabilir, yorum yazıp güncelletebilir ya da iptal edebilirsin (bkz. [Plan onayı](#plan-onayı)).
-   Plan işin kod değişikliği gerektirmediğini söylüyorsa (ör. elle çalıştırılacak SQL) iş burada biter: developer çalışmaz, branch kalmaz, elle yapılacaklar ekranda ve Jira yorumunda listelenir. Katılmıyorsan plan onayında yorum yaz.
+   Plan işin kod değişikliği gerektirmediğini söylüyorsa (ör. elle çalıştırılacak SQL) developer çalışmaz. Script varsa `db/scripts/` altına eklenmek üzere sana gösterilir; onaylarsan branch'e commit'lenir ve push'lanır, PR'da incelenir. Script yoksa branch kalmaz. Elle yapılacaklar ekranda ve Jira yorumunda listelenir. Katılmıyorsan plan onayında yorum yaz.
 4. **Geliştirme döngüsü** (en fazla 3 tur):
    - Developer kodu yazar.
    - flowloop değişen dosyaları formatlar ve otomatik kontrolleri çalıştırır: bu işin testleri, **yeni** tip hataları, **yeni** lint hataları. Projede zaten var olan hatalar sayılmaz.
@@ -441,9 +441,29 @@ flowloop resume <id> -v    # kaldığı yerden sürdür
 | Analizde ya da plan onayında | Aynı `flowloop run ...` komutunu tekrar çalıştır. `--approve-plan` ile çalıştırırsan saklanan plan yeniden sunulur |
 | Geliştirmede, kontrollerde ya da incelemede | `flowloop resume <id> -v` |
 | Commit onayında | `flowloop resume <id>`; değişiklikler tekrar sorulur |
+| İşi elle bitirmek istiyorsun | [Devir paketi](#devir-paketi-işi-elle-tamamlamak-ya-da-başkasına-vermek) |
 | Görev Jira'da değişti | `flowloop run PROJ-1234 --refresh --approve-plan -v`; analiz baştan yapılır |
 
 Arayüzde aynı işi sohbetteki **Kaldığı yerden devam et** yapar.
+
+### Devir paketi: işi elle tamamlamak ya da başkasına vermek
+
+flowloop işi bitiremezse ya da bitirdiğinde elle yapılacak bir adım kaldıysa her şeyi tek klasöre çıkarır:
+
+```
+<proje>/.flowloop/teslim/<id>/
+  DEVIR.md             buradan başla: neden durdu, elle yapılacaklar, uygulama komutları
+  scriptler/           çalıştırılacak SQL ve diğer script'ler
+  dosyalar/            değişen dosyaların son hâli
+  degisiklikler.patch  bütün değişiklikler (git apply ile uygulanır)
+  plan.md, ozet.md     plan ve varsa committer'ın özeti
+```
+
+- **Repoya giren** iş çıktısıdır: kod ve onayladığın script'ler branch'te durur. Bu klasör ise sadece devam etmek içindir (neden durdu, yedek patch, plan), o yüzden repoya konmaz.
+- Klasörün yolu hata mesajında, bitiş ekranında ve sohbette yazar.
+- flowloop script'leri **çalıştırmaz**. Önce test ortamında denemek ve çalıştırmak sana aittir.
+- Klasör git'e girmez ve `flowloop clean` silmez. Başkasına vermek için sıkıştırıp gönder; içinde kaynak kod olduğunu unutma.
+- İş geliştirme başlamadan durduysa (ör. plan onayında) paket oluşmaz; plan zaten saklıdır.
 
 ### Birbirine bağlı görevler (toplu çalışma)
 
@@ -930,6 +950,7 @@ En çok değiştirilenler:
 | `push` | İş bitince branch'i push'la (force push asla yapılmaz) |
 | `jira.comment` | İş bitince Jira'ya yorum ekle |
 | `questions` | Analistin açık soruları: `ask` (terminalde sor, etkileşimsizse dur), `jira` (etkileşimsizse Jira'ya yaz ve dur), `assume` (varsayılanla devam). Bkz. [Açık sorular](#açık-sorular) |
+| `scriptDir` | Kod gerektirmeyen işlerde elle çalıştırılacak script'lerin repodaki klasörü (varsayılan `db/scripts`). `false`: repoya koyma, sadece devir paketinde ver. Workspace işlerinde script repoya konmaz |
 | `commands.testRelated` | Bu işin testleri, ör. `npx jest --findRelatedTests {{files}} --passWithNoTests` |
 | `commands.typecheck` | Ör. `npx tsc --noEmit -p .`; sadece yeni hatalar sayılır |
 | `commands.lint` | Ör. `npx eslint --quiet {{files}}`; sadece yeni **hatalar** sayılır, uyarılar bloklamaz. **`flowloop init` varsayılan olarak `lint: false` yazar**; algılanan komut yanındaki yorumda durur, açmak için onu yazman yeterli. Kapatmak için `lint: false` (boş bırakırsan `flowloop init --force` yeniden algılayıp açar). `typecheck` ve `format` da aynı şekilde kapatılır |
@@ -991,6 +1012,7 @@ Reviewer'ın ve kontrollerin reddettiği konular `.flowloop/lessons.md` dosyası
 | `.flowloop/flowloop.yaml bulunamadı` | Projede önce `flowloop init` |
 | `Base branch bulunamadı` | Ana branch'in production, main ya da master değil. `.flowloop/flowloop.yaml` → `baseBranch` |
 | `Stack algılanamadı` | Bkz. [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
+| `Committer iptal etti: ...` | Committer işle ilgisiz bir dosya ya da gizli bilgi gördü. `flowloop resume <id>` onay ekranını gerekçeyle yeniden getirir; düzelttir ya da onayla. Elle bitirmek için [devir paketini](#devir-paketi-işi-elle-tamamlamak-ya-da-başkasına-vermek) kullan |
 | `Push başarısız` | İş kaybolmadı, commit yerel branch'te. [Push erişimini](#push-erişimi-github-gitlab-bitbucket) düzelt, sonra projede `git push -u origin <branch>` |
 | Jira'ya sonradan yazılan yorum dikkate alınmadı | Görev dosyası bir kez çekilir. `--refresh` ile (arayüzde **Jira'dan yeniden çek**) tekrar çalıştır |
 | `Testler hâlâ kırmızı; iş durdurulmuyor` | Developer testleri yeşile döndüremedi, iş uyarıyla onayına geldi. Onay ekranında hangi testler olduğu yazar; bu işle ilgiliyse değişiklik iste |
@@ -1054,7 +1076,7 @@ flowloop'un kendi sunucusu yoktur ve kullanım verisi toplamaz. Kayıtlar, planl
 
 | Yer | Ne var |
 |---|---|
-| `<proje>/.flowloop/` | O projenin ayarları, görev dosyaları, dersler, ölçüm geçmişi (git'e girmez) |
+| `<proje>/.flowloop/` | O projenin ayarları, görev dosyaları, dersler, ölçüm geçmişi, devir paketleri (git'e girmez) |
 | `~/.flowloop/src` | flowloop'un kendisi (tek komutla kurduysan) |
 | `~/.flowloop/work/<proje>/<id>/` | Çalıştırmalar: `wt/` çalışma kopyası, `run/` plan ve diğer dosyalar, `run.json` kayıt |
 | `~/.flowloop/ui/chats/` | Arayüzdeki sohbetler |

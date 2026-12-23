@@ -20,3 +20,12 @@ test("bölüm yoksa, 'gerekiyor' diyorsa ya da plan kendiyle çelişiyorsa norma
   assert.ok(parseNoCode(P("Gerekmiyor: x\n- y", "\n## Repo kapsamı\n- backend: salt okunur\n")));
   assert.equal(parseNoCode(P("Gerekmiyor: x\n- y", "\n## İş kırılımı\n| Görev | Başlık | AK | Dosyalar | Bağımlı | Puan |\n|---|---|---|---|---|---|\n| T1 | a | AK-1 | src/a.ts | — | 2 |\n")), undefined);
 });
+
+test("elle çalıştırılacak script'ler tam metniyle ayrılır; görevdekiyle aynı mı bakılır", () => {
+  const sql = "-- not\nCREATE TABLE #T (A INT);\n\nUPDATE x SET a = 1;";
+  const plan = P(`Gerekmiyor: veri işi.\n- UAT'de çalıştır\n- Production'da çalıştır\n\n### Script\n\`\`\`sql\n${sql}\n\`\`\`\n\n  \`\`\`bash\n  # yorum satırı\n  ls\n  \`\`\``);
+  const nc = parseNoCode(plan, `# Görev\n\n\`\`\`sql\n${sql}  \n\`\`\`\n`)!;
+  assert.deepEqual(nc.manual, ["UAT'de çalıştır", "Production'da çalıştır"]);
+  assert.deepEqual(nc.scripts, [{ lang: "sql", body: sql, sameAsTask: true }, { lang: "bash", body: "# yorum satırı\nls", sameAsTask: false }]);
+  assert.equal(parseNoCode(plan)!.scripts![0].sameAsTask, undefined);
+});

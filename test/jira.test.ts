@@ -146,3 +146,7 @@ test("yorumlar: en yeni 20'si alınır (flowloop'unkiler dahil), atlananlar yaz�
   assert.deepEqual(j.comments, i.comments);
   assert.equal(j.omittedComments, 3);
 });
+
+test("markdown → Jira wiki: kod bloğunun içi değişmez", () => {
+  assert.equal(markdownToWiki("## Script\n```sql\n- a\n# b **c**\n```\n- son"), "h3. Script\n{code:sql}\n- a\n# b **c**\n{code}\n* son");
+});

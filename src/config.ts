@@ -128,6 +128,14 @@ export const configSchema = z
      *   assume → sormaz; analistin önerdiği varsayılanlarla devam eder, Jira yorumunda listelenir
      */
     questions: z.enum(["ask", "jira", "assume"]).default("ask"),
+    /**
+     * Kod gerektirmeyen işlerde elle çalıştırılacak script'lerin (SQL vb.) repoda duracağı klasör: onaydan sonra branch'e
+     * commit'lenir. false = repoya koyma, sadece devir paketinde ver.
+     */
+    scriptDir: z.preprocess(
+      (v) => (v === false || v === null ? "" : v),
+      z.string().default("db/scripts").refine((v) => !path.isAbsolute(v) && !v.split(/[\\/]/).includes(".."), "repo içinde göreli bir klasör olmalı"),
+    ),
     commands: z
       .object({
         /** Worktree'de bağımlılık kurulumu. Boşsa linkDirs ile repodaki klasörler bağlanır. */

@@ -243,6 +243,15 @@ export function issueToTask(i: JiraIssue, fetchedAt: Date): string {
 
 /** Kısa markdown → Jira wiki markup (yorumlar için yeterli alt küme) */
 export function markdownToWiki(md: string): string {
+  // kod blokları olduğu gibi {code} içine girer; içindeki "-", "#", "*" liste ya da başlık sayılmaz
+  const fence = /^```([\w+-]*)[ \t]*\n([\s\S]*?)\n```[ \t]*$/m.exec(md.replace(/\r/g, ""));
+  if (fence) {
+    const s = md.replace(/\r/g, "");
+    const lang = /^(sql|bash|json|xml|yaml|javascript|java|python|powershell)$/i.test(fence[1]) ? `:${fence[1].toLowerCase()}` : "";
+    const before = s.slice(0, fence.index);
+    const after = s.slice(fence.index + fence[0].length);
+    return `${before ? markdownToWiki(before) : ""}{code${lang}}\n${fence[2]}\n{code}${after ? markdownToWiki(after) : ""}`;
+  }
   const lines = md.replace(/\r/g, "").split("\n");
   // tablo: başlık satırı ||a||b||, ayraç satırı düşer
   const sep = /^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/;
