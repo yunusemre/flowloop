@@ -276,7 +276,10 @@ export function fillFiles(
       if (p) byProject.set(p, [...(byProject.get(p) ?? []), t]);
     }
   }
-  const filter = (fs_: string[]) => [...new Set(fs_.map((f) => path.basename(f).replace(/\.[^.]+$/, "")))].map((c) => `FullyQualifiedName~${c}`).join("|");
+  // proje dosyası ya da test verisi (Test/ altındaki .csproj, .sql, .json) sınıf adı değildir: "X.Tests.csproj" bütün
+  // projeyi koşturur. Kaynak dosya varsa filtre sadece onlardan üretilir.
+  const sources = (fs_: string[]) => (fs_.some((f) => /\.(cs|fs|vb)$/i.test(f)) ? fs_.filter((f) => /\.(cs|fs|vb)$/i.test(f)) : fs_);
+  const filter = (fs_: string[]) => [...new Set(sources(fs_).map((f) => path.basename(f).replace(/\.[^.]+$/, "")))].map((c) => `FullyQualifiedName~${c}`).join("|");
   const base = (cmd: string) =>
     cmd
       // {{files:cs,csproj}} → sadece bu uzantılardaki değişen dosyalar

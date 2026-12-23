@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ScopedChecks, newLines, normalize, type CheckRunner } from "../src/checks.js";
+import { ScopedChecks, newLines, normalize, type CheckRunner, onlyTestsRed, redTestsText } from "../src/checks.js";
 import { configSchema } from "../src/config.js";
 
 const cfg = configSchema.parse({
@@ -76,4 +76,26 @@ test("testFiles kullanan komutta test dosyası yoksa başarısız", () => {
   const c2 = configSchema.parse({ version: 2, commands: { testRelated: "node --test {{testFiles}}" }, paths: { edit: ["src/**"] } });
   const r = new ScopedChecks(c2, "/w/wt", "/w/base", fake({})).tests(["src/a.js"], []);
   assert.equal(r.status, "fail");
+});
+
+test("dotnet: süreler ve toplam satırı değişse de önceden kırmızı test bloklamaz; yeni kırmızı ve yarıda kesilen koşu bloklar", () => {
+  const c = configSchema.parse({ version: 2, commands: { testRelated: "dotnet test" }, paths: { edit: ["src/**"] } });
+  const out = (ms: string, sec: string, total: number, extra = "") =>
+    `[xUnit.net 00:00:0${sec}]     App.Tests.MaskTests.Pads [FAIL]\n  Failed App.Tests.MaskTests.Pads [${ms}]\n${extra}Failed!  - Failed:     1, Passed:   ${total}, Skipped:     0, Total:   ${total + 1}, Duration: ${sec[0]} s - App.Tests.dll (net8.0)`;
+  const check = (after: string) =>
+    new ScopedChecks(c, "/w/wt", "/w/base", fake({ "/w/wt$ dotnet": { code: 1, out: after }, "/w/base$ dotnet": { code: 1, out: out("< 1 ms", "2.10", 652) } })).tests(["T/ATests.cs"], ["T/ATests.cs"]);
+  assert.equal(check(out("1 s 20 ms", "0.81", 653)).status, "ok");
+  const r = check(out("7 ms", "0.81", 653, "  Failed App.Tests.NewTests.Breaks [3 ms]\n"));
+  assert.equal(r.status, "fail");
+  assert.equal(r.details, "Failed App.Tests.NewTests.Breaks");
+  assert.equal(redTestsText([r]), "App.Tests.NewTests.Breaks");
+  assert.equal(check(out("7 ms", "0.81", 3) + "\nThe active test run was aborted. Reason: Test host process crashed").status, "fail");
+});
+
+test("sadece testler kırmızı mı", () => {
+  const t = { name: "testler", status: "fail", summary: "x" } as const;
+  assert.equal(onlyTestsRed([t, { name: "tip", status: "ok", summary: "" }]), true);
+  assert.equal(onlyTestsRed([t, { name: "tip", status: "fail", summary: "" }]), false);
+  assert.equal(onlyTestsRed([{ ...t, env: "Docker" }]), false);
+  assert.equal(onlyTestsRed([]), false);
 });

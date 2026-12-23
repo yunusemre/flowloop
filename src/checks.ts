@@ -58,6 +58,11 @@ export function envFailure(output: string): string | undefined {
 const LINT_ERROR = /\berror\b/i;
 const LINT_SUMMARY = /^(✖|\d+ problems?\b)/;
 const lintErrors = (lines: string[]) => lines.filter((l) => LINT_ERROR.test(l) && !LINT_SUMMARY.test(l));
+/** Koşucunun toplam satırı ("Failed! - Failed: 3, Passed: 653 …"): sayılar ve süre her koşuda değişir, tek tek testlere bakılır */
+const TEST_SUMMARY = /^(Failed!|Başarısız!)\s*-/;
+/** Koşu yarıda kesildi: eksik liste base ile karşılaştırılamaz */
+const TEST_ABORTED = /test run (was )?aborted|host process crashed|aborting test run/i;
+const testFailures = (lines: string[]) => lines.filter((l) => TEST_FAIL.test(l) && !TEST_SUMMARY.test(l));
 const TEST_FAIL = /(✕|✗|×|●\s|\bFAIL\b|\bnot ok\b|\bFailed\b)/;
 
 export function normalize(output: string, roots: string[]): string[] {
@@ -67,6 +72,8 @@ export function normalize(output: string, roots: string[]): string[] {
     .split("\n")
     .map((l) =>
       l
+        .replace(/\[xUnit\.net [\d:.]+\]/g, "")
+        .replace(/\[(<\s*)?\d+([.,]\d+)?\s*(ms|s|m|h)(\s+\d+\s*(ms|s|m))*\]/g, "")
         .replace(/\(\d+,\d+\)/g, "")
         .replace(/:\d+:\d+/g, "")
         .replace(/^\s*\d+:\d+\s+/, "")
@@ -158,15 +165,15 @@ export class ScopedChecks {
     const env = envCheck(r.stdout + "\n" + r.stderr);
     if (env) return env;
     // Base'de de aynı testler kırmızı mıydı?
-    const after = normalize(r.stdout + "\n" + r.stderr, this.roots()).filter((l) => TEST_FAIL.test(l));
+    const after = testFailures(normalize(r.stdout + "\n" + r.stderr, this.roots()));
     let base: string[] = [];
     if (baseFiles.length) {
       const bf = fillFiles(cmd, baseFiles, this.baseWt);
       const b = bf.trim() ? this.runner.run(bf, this.baseWt) : { code: 0, stdout: "", stderr: "" };
-      if (b.code !== 0) base = normalize(b.stdout + "\n" + b.stderr, this.roots()).filter((l) => TEST_FAIL.test(l));
+      if (b.code !== 0) base = testFailures(normalize(b.stdout + "\n" + b.stderr, this.roots()));
     }
     const fresh = newLines(after, base);
-    if (fresh.length === 0 && after.length > 0) {
+    if (fresh.length === 0 && after.length > 0 && !TEST_ABORTED.test(r.stdout + "\n" + r.stderr)) {
       return { name: "testler", status: "ok", summary: "kırmızı testler base'de de aynı şekilde kırmızı (bu işle gelmedi)" };
     }
     const tail = (r.stdout + "\n" + r.stderr).trim().split("\n").slice(-60);
@@ -208,6 +215,24 @@ export class ScopedChecks {
     if (fresh.length === 0) return { name: "lint", status: "ok", summary: `yeni lint hatası yok (değişen ${files.length} dosyada)` };
     return { name: "lint", status: "fail", summary: `${fresh.length} YENİ lint hatası`, details: clip(fresh) };
   }
+}
+
+/** Bloklayan tek şey kırmızı testler mi (tip, lint, format temiz; ortam sorunu yok) */
+export function onlyTestsRed(results: CheckResult[]): boolean {
+  const failed = results.filter((r) => r.status === "fail");
+  return failed.length > 0 && failed.every((r) => r.name === "testler" && !r.env);
+}
+
+/** Kırmızı testlerin kısa anlatımı (onay ekranı ve Jira): test adları, yoksa kontrolün özeti */
+export function redTestsText(results: CheckResult[]): string {
+  return results
+    .filter((r) => r.name === "testler" && r.status === "fail")
+    .map((r) => {
+      const names = [...new Set((r.details ?? "").split("\n").map((l) => /^(?:Failed|Başarısız|✕|✗|×|●|not ok \d+ -)\s+(.+)$/.exec(l.trim())?.[1]?.trim()).filter((x): x is string => !!x))];
+      const what = names.length ? `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` ve ${names.length - 5} test daha` : ""}` : r.summary;
+      return `${r.repo ? `[${r.repo}] ` : ""}${what}`;
+    })
+    .join("; ");
 }
 
 /** Kontrol raporu (ajana ve Jira'ya gider): gizli bilgiler maskelenir */
