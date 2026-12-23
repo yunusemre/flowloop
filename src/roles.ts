@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import type { FlowloopConfig } from "./config.js";
-import { FLOWLOOP_DIR } from "./config.js";
+import { FLOWLOOP_DIR, modelFor } from "./config.js";
 import type { RolePermissions } from "./policy.js";
 import { readText } from "./platform.js";
 
@@ -128,7 +128,7 @@ function parseRoleFile(file: string): { persona: string; body: string } {
   return { persona: String(fm.persona).trim(), body: m[2].trim() };
 }
 
-export function loadRoles(root: string, cfg: FlowloopConfig): Record<RoleName, RoleSpec> {
+export function loadRoles(root: string, cfg: FlowloopConfig, o: { home?: string; backend?: string } = {}): Record<RoleName, RoleSpec> {
   const out = {} as Record<RoleName, RoleSpec>;
   for (const name of ROLE_NAMES) {
     const override = path.join(root, FLOWLOOP_DIR, "roles", `${name}.md`);
@@ -142,7 +142,7 @@ export function loadRoles(root: string, cfg: FlowloopConfig): Record<RoleName, R
       rulesetSource: rs.source,
       promptTemplate: body,
       perms: permissionsFor(name, cfg),
-      model: cfg.roles[name]?.model || cfg.model || undefined,
+      model: modelFor(cfg, name, o).model,
       source: file === override ? path.relative(root, override) : "yerleşik",
     };
   }

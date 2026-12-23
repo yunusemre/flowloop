@@ -954,7 +954,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   mergeRelated(cfg, root, opts.extraRelated);
   const home = opts.home ?? os.homedir();
   cfg.mcp.servers = expandServerNames(cfg.mcp.servers, root, home);
-  const roles = loadRoles(root, cfg);
+  const roles = loadRoles(root, cfg, { home, backend: opts.backend });
 
   const taskPath = path.resolve(root, opts.taskFile);
   if (!fs.existsSync(taskPath)) throw new FlowloopError(`Görev dosyası yok: ${opts.taskFile}`);
@@ -1038,6 +1038,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   }
 
   log.info(`Base: ${baseRef} (${baseSha.slice(0, 7)}) → yeni branch: ${branch}`);
+  if (Object.values(roles).some((r) => r.model)) log.info(`Modeller: ${Object.values(roles).map((r) => `${r.name} ${r.model ?? "varsayılan"}`).join(" · ")}`);
   if (opts.dryRun) {
     log.step("DRY RUN — ajan çalıştırılmaz");
     const { text, docs } = composeRules(cfg, root, root, home);
@@ -2009,7 +2010,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     const recorded = summary.related?.find((x) => x.name === r.name);
     if (recorded && !recorded.edit.length) r.edit = [];
   }
-  const roles = loadRoles(root, cfg);
+  const roles = loadRoles(root, cfg, { home, backend: opts.backend ?? summary.backend });
   const wt = path.join(runDir, "wt");
   const baseWt = path.join(runDir, "base");
   const runRoot = path.join(runDir, "run");

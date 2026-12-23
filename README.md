@@ -112,6 +112,31 @@ flowloop run .flowloop/tasks/durum-filtresi.md --approve-plan -v
 
 Her adımda ekranda ne göreceğin: [Baştan sona ilk görev](KULLANIM.md#5-baştan-sona-ilk-görev).
 
+## Model seçimi (isteğe bağlı)
+
+Hiçbir şey seçmen gerekmez: seçmezsen bütün roller Claude Code'un varsayılan modeliyle çalışır. İstersen genel bir model, istersen her role ayrı model verirsin. Bir kez seçersin, bütün projelerde geçerli olur.
+
+- **Arayüzden:** `flowloop ui` → sol üstte **Modeller** → listeden seç ya da model adını yaz → **Kaydet**.
+- **Terminalden:** sadece değiştirmek istediklerini yaz:
+
+```bash
+flowloop models genel=claude-opus-5-6                # bütün roller
+flowloop models developer=claude-sonnet-5-6          # sadece developer farklı olsun
+flowloop models                                      # şu anki seçimi göster
+flowloop models --reset                              # varsayılana dön
+```
+
+Nereden başlayacağını bilmiyorsan:
+
+| Rol | Öneri | Neden |
+|---|---|---|
+| Analist | Güçlü model (Opus, Fable) | Plan yanlışsa sonraki adımlar da yanlış gider |
+| Developer | Sonnet; zor projede Opus | Plan netse çoğu işe yeter |
+| Reviewer | Güçlü ve developer'dan farklı | Aynı model kendi hatasını daha kolay kaçırabilir |
+| Committer | Haiku | Sadece commit mesajı ve özet yazar |
+
+Hesabının eriştiği modelleri seç; güçlü modeller bütçeyi daha hızlı doldurabilir. Tek bir projeye özel model ve Cursor için: [Model seçimi](KULLANIM.md#model-seçimi).
+
 ## Bilmen gerekenler
 
 - **Maliyet:** varsayılan üst sınır çalıştırma başına 15 dolardır (`budgets.total`). Sınır dolunca durup ek bütçe isteyip istemediğini sorar. Tutarlar tahmindir. Cursor maliyet bildirmez; orada süre sınırı vardır.
@@ -131,6 +156,7 @@ Her adımda ekranda ne göreceğin: [Baştan sona ilk görev](KULLANIM.md#5-baş
 | `flowloop runs` | Çalıştırmaları ve kimliklerini listeler |
 | `flowloop resume <id> -v` | Yarım kalan işi sürdürür |
 | `flowloop setup` | Hesapları kurar ya da eksikleri tamamlar |
+| `flowloop models` | Modelleri gösterir ya da değiştirir (isteğe bağlı) |
 | `flowloop update` | flowloop'u günceller |
 | `flowloop --help` | Bütün komutlar ve seçenekler |
 

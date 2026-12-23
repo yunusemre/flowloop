@@ -210,6 +210,10 @@
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 100; }
   .modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; max-width: 460px; width: calc(100% - 40px); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
   .modal p { margin: 0 0 14px; white-space: pre-wrap; }
+  .modal .model-note { color: var(--muted); font-size: 12.5px; margin: 6px 0 12px; }
+  .modal .model-row { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .modal .model-row input { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .modal .model-err { color: var(--err); font-size: 12.5px; min-height: 18px; }
   .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
   /* VS Code panelinde: dosya adları tıklanınca editörde açılır */
   body.embed .chat code.file, body.embed .tool.file { cursor: pointer; }
@@ -218,7 +222,7 @@
 </head>
 <body>
 <aside>
-  <header><b>flowloop</b><span class="conn" id="conn">●</span></header>
+  <header><b>flowloop</b><button class="small" id="modelsBtn" title="Hangi rol hangi modelle çalışsın (bütün projeler)" style="margin-left:auto">Modeller</button><span class="conn" id="conn">●</span></header>
   <div class="side-scroll">
     <div class="side-title"><span id="projectsTitle">Projeler</span><button class="small" id="addProjectBtn" title="Proje ekle">+ Ekle</button></div>
     <div class="add-project" id="addProject">
@@ -516,6 +520,42 @@
       ok.focus();
     });
   }
+  /** Bütün projelerde geçerli modeller: genel + rol başına */
+  async function openModels() {
+    let d;
+    try { d = await api("GET", "/api/models" + (S.selectedProject ? "?project=" + encodeURIComponent(S.selectedProject) : "")); } catch (e) { return showError(e); }
+    const rows = [["default", "Genel"], ["analist", "Analist"], ["developer", "Developer"], ["reviewer", "Reviewer"], ["committer", "Committer"]];
+    const prev = document.activeElement;
+    const inputs = {};
+    const close = () => { document.removeEventListener("keydown", key, true); bg.remove(); prev?.focus?.(); };
+    const save = async () => {
+      try {
+        await api("POST", "/api/models", { models: Object.fromEntries(rows.map(([k]) => [k, inputs[k].value.trim()])) });
+        close();
+        showInfo("Modeller kaydedildi; bir sonraki işte geçerli olur.");
+      } catch (e) { err.textContent = e.message || String(e); }
+    };
+    const key = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); }
+    };
+    const own = rows.filter(([k]) => d.own[k]).map(([k, l]) => `${l}: ${d.own[k]}`);
+    const err = el("div", { class: "model-err", role: "alert" });
+    const bg = el("div", { class: "modal-bg", onclick: (e) => { if (e.target === bg) close(); } },
+      el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Modeller" },
+        el("b", {}, "Modeller"),
+        el("p", { class: "model-note" }, "Bütün projelerde geçerli. Listeden seç ya da model adını yaz; boş bırakılan rol Genel'i kullanır."),
+        el("datalist", { id: "modelList" }, ...d.suggestions.map((m) => el("option", { value: m }))),
+        ...rows.map(([k, l]) => el("label", { class: "model-row" }, el("span", {}, l),
+          inputs[k] = el("input", { type: "text", list: "modelList", value: d.models[k] || "", spellcheck: "false", autocomplete: "off", placeholder: k === "default" ? "Claude Code varsayılanı" : "Genel ile aynı" }))),
+        own.length ? el("p", { class: "model-note" }, `${S.selectedProject} kendi ayarını kullanıyor (flowloop.yaml): ${own.join(" · ")}`) : null,
+        err,
+        el("div", { class: "actions" }, el("button", { onclick: close }, "Vazgeç"), el("button", { class: "primary", onclick: save }, "Kaydet"))));
+    document.body.append(bg);
+    document.addEventListener("keydown", key, true);
+    inputs.default.focus();
+  }
+  $("modelsBtn").onclick = openModels;
   async function removeProject(name) {
     if (!(await askConfirm(`${name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)`, "Çıkar"))) return;
     try { await api("POST", "/api/projects/remove", { name }); await refresh(); } catch (e) { showError(e); }

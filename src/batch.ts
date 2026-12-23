@@ -252,7 +252,7 @@ export async function runBatch(opts: BatchOptions): Promise<BatchState> {
 
     async function planBatch(): Promise<void> {
       const st = state!;
-      const roles = loadRoles(root, cfg);
+      const roles = loadRoles(root, cfg, { home, backend: opts.backend });
       const role = roles.analist;
       const rulesFile = path.join(runRoot, "rules.md");
       fs.writeFileSync(rulesFile, composeRules(cfg, root, planWt, home).text);

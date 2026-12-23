@@ -247,7 +247,7 @@ export async function runWorkspaceTask(opts: WorkspaceRunOptions): Promise<RunSu
     .join("\n\n");
   fs.writeFileSync(files.rules, rules);
 
-  const roles = loadRoles(repos[0].root, first);
+  const roles = loadRoles(repos[0].root, first, { home: opts.home, backend: opts.backend });
   const analist = roles.analist;
   let analistBudget = wcfg.budgets.analist;
   const editPaths = repos.flatMap((r) => {

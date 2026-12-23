@@ -11,6 +11,7 @@ flowloop bir geliştirme görevini dört rollü bir AI ekibine yaptırır ve son
 | GitHub ya da GitLab kullanıyorum | [Push erişimi](#push-erişimi-github-gitlab-bitbucket) |
 | Projem Python, Go, Java… | [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
 | Terminal yerine tarayıcı ya da VS Code istiyorum | [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui) |
+| Rollerin hangi modelle çalışacağını seçmek istiyorum | [Model seçimi](#model-seçimi) (isteğe bağlı) |
 | Bir şey çalışmadı | [13. Sorun giderme](#13-sorun-giderme) |
 | Kodum nereye gidiyor, güvenli mi | [14. Güvenlik ve veri](#14-güvenlik-ve-veri) |
 | Kaldırmak istiyorum | [Kaldırma](#kaldırma) |
@@ -888,6 +889,7 @@ Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: a
 | `flowloop stats [--since 30d] [--json]` | Çalıştırmaların ölçüm özeti (aşağıya bak) |
 | `flowloop resume <id> -v [--agent cursor]` | Yarım kalan bir çalıştırmayı analiz tekrarlanmadan sürdürür: kontroller → reviewer → commit → push → Jira. Reviewer reddetmişse son geri bildirimle önce developer düzeltir |
 | `flowloop task PROJ-123` | Sadece Jira görevini dosyaya çeker (çalıştırmaz) |
+| `flowloop models` | Bütün projelerde geçerli modelleri gösterir ya da değiştirir (bkz. [Model seçimi](#model-seçimi)) |
 | `flowloop clean` | Merge edilmiş çalıştırmaların çalışma klasörlerini ve yerel branch'lerini siler |
 | `flowloop clean --all` | **Dikkat:** bütün çalıştırmaların çalışma klasörlerini ve yerel branch'lerini siler; merge edilmemiş, push'lanmamış iş de gider |
 | `flowloop init --force` | Ayar dosyasını yeniler; elle girdiğin değerleri korur |
@@ -966,7 +968,7 @@ En çok değiştirilenler:
 | `commands.commitCheck` | Commit mesajı kontrolü (ör. commitlint). Boşsa yerleşik Conventional Commits kontrolü |
 | `linkDirs` | Repodan çalışma kopyasına bağlanan klasörler (`node_modules` gibi); tekrar kurulum gerekmez |
 | `tech` | Ajanlara verilen teknoloji özeti; `init` üretir, düzenleyebilirsin |
-| `model` / `roles.<rol>.model` | Bütün rollerin / tek bir rolün modeli, ör. `roles: { reviewer: { model: opus } }`. Boşsa varsayılan model |
+| `model` / `roles.<rol>.model` | Bütün rollerin / tek bir rolün modeli, ör. `roles: { reviewer: { model: opus } }`. Boşsa bütün projeler için seçilen [genel ayar](#model-seçimi) |
 | `mutation.enabled` | Reviewer'ın mutasyon testi (varsayılan açık). Kapatmak işi hızlandırır ama testlerin denetimini zayıflatır |
 | `workDir` | Çalışma kopyalarının yeri (varsayılan `~/.flowloop/work`) |
 | `related` | Bağımlı repolar: `name`, `path`, `edit` (bkz. [Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler)) |
@@ -997,6 +999,34 @@ Her rol iki parçayla çalışır:
 Kurallar metin olarak pakete dahildir: çalışma zamanında dış bağımlılık, hook ya da paylaşılan durum yoktur; aynı anda çalışan işler birbirini etkilemez.
 
 Bir projede farklı kural istersen `.flowloop/rulesets/<rol>.md` dosyası oluştur (`developer`, `analist`, `reviewer`, `committer`); yerleşik olanın yerine o kullanılır. Dosyanın başındaki `<!-- ... -->` yorumları (atıf/not) ajana gönderilmez. Cursor CLI'de ayrı system prompt olmadığı için kurallar mesajın başına konur.
+
+### Model seçimi
+
+**İsteğe bağlıdır.** Seçmezsen bütün roller Claude Code'un varsayılan modeliyle çalışır. Seçersen bir kez yaparsın ve bütün projelerde geçerli olur; sadece genel modeli ya da sadece tek bir rolü seçmen de yeterlidir.
+
+**Arayüzden:** sol üstteki **Modeller** düğmesine bas, kutudan bir model seç ya da adını yaz, **Kaydet**'e bas. Boş bırakılan rol Genel'i, Genel de boşsa varsayılanı kullanır. Eski hâline dönmek için kutuyu boşaltıp kaydet. Hangi role ne verileceğine dair öneri [README](README.md#model-seçimi-isteğe-bağlı)'de.
+
+**Terminalden:**
+
+```bash
+flowloop models                                   # şu anki ayar
+flowloop models genel=claude-fable-5-2 analist=claude-opus-5-6 developer=claude-sonnet-5-6 committer=claude-haiku-5-5
+flowloop models developer=                        # rolün ayarını sil (genel kullanılır)
+flowloop models --reset                           # hepsini sil
+```
+
+Bir rolün modeli şu sırayla bulunur; ilk dolu olan kullanılır:
+
+1. Projenin `flowloop.yaml`'ında `roles.<rol>.model`
+2. Projenin `flowloop.yaml`'ında `model`
+3. `flowloop models` ile o role verilen model
+4. `flowloop models` ile verilen genel model
+5. Claude Code'un varsayılanı
+
+- Projede yazan genel `model`, buradaki rol ayarlarının da önüne geçer. Tek ayar istiyorsan projelerde `model: ""` ve `roles: {}` bırak.
+- Ayar bir sonraki çalıştırmada geçerli olur. Hangi rolün hangi modelle çalıştığı çalıştırmanın başında ve `flowloop check`'te yazar.
+- Hesabının erişemediği bir model seçilirse o rol hata verir; modeli değiştirip işi sürdürürsün.
+- Bu ayar Claude içindir. Cursor ile çalışırken `cursor.model` ya da projedeki `roles.<rol>.model` geçerlidir.
 
 ### Proje dersleri
 
