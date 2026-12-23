@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { FLOWLOOP_DIR, jiraBaseUrl, loadConfig, parseJiraLink } from "./config.js";
-import { JIRA_KEY, fetchIssue, issueToTask } from "./jira.js";
+import { JIRA_KEY, MAX_COMMENTS, fetchIssue, issueToTask } from "./jira.js";
 
 /** Kullanıcıya gösterilecek kısa mesajlar (terminalde renkli, arayüzde mesaj) */
 export interface Say {
@@ -24,6 +24,8 @@ export async function ensureJiraTask(root: string, key: string, say: Say, refres
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, issueToTask(issue, new Date()));
   say.ok(`${rel} oluşturuldu: ${issue.summary}`);
+  if (issue.comments.length) say.info(`${issue.comments.length} yorum alındı.`);
+  if (issue.omittedComments) say.warn(`Daha eski ${issue.omittedComments} yorum alınmadı (en yeni ${MAX_COMMENTS} yorum alınır). Önemli bir bilgi varsa görev dosyasına ekle: ${rel}`);
   if (!issue.acceptance) say.warn("Jira'da kabul kriteri alanı yok; analist açıklamadan çıkaracak. Plan onayıyla kontrol etmen önerilir.");
   return rel;
 }

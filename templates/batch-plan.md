@@ -25,6 +25,9 @@ bağımlılıkları ve cevaplanması gereken soruları TEK seferde çıkarmak. K
 
 Görevlerin tamamı: `{{tasksFile}}` · Kurallar ve teknoloji: `{{rulesFile}}` (önce bunu oku)
 
+Görevlerde "## Son yorumlar" bölümü varsa hepsini oku (flowloop'un yazdıkları dahil); açıklamayla ya da birbirleriyle
+çelişirlerse en yeni yorum geçerlidir (en yeni en alttadır).
+
 Mevcut kodu oku ve toplu planı `{{planFile}}` dosyasına şu başlıklarla yaz:
 
 ## Sıra

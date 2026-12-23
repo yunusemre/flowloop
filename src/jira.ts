@@ -128,9 +128,15 @@ export interface JiraIssue {
   acceptance: string;
   subtasks: string[];
   links: string[];
+  /** En yeni MAX_COMMENTS yorum, eskiden yeniye (flowloop'un yazdıkları dahil) */
   comments: { author: string; created: string; body: string }[];
+  /** Sınır yüzünden alınmayan eski yorum sayısı */
+  omittedComments: number;
   attachments: string[];
 }
+
+/** Görev dosyasına alınan en fazla yorum (en yeniler) */
+export const MAX_COMMENTS = 20;
 
 type FetchFn = (url: string, init: { headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
 
@@ -166,6 +172,18 @@ export async function fetchIssue(key: string, baseUrl: string, opts: { email?: s
   }
   if (isTemplateText(acceptance)) acceptance = "";
   const asText = (v: any) => (typeof v === "string" ? v : adfToMarkdown(v));
+
+  // Jira kaydın içinde bütün yorumları vermeyebilir: eksikse en yeniler yorum ucundan ayrıca çekilir
+  let rawComments: any[] = f.comment?.comments ?? [];
+  let totalComments = Math.max(Number(f.comment?.total) || 0, rawComments.length);
+  if (totalComments > rawComments.length) {
+    const cr = await doFetch(`${base}/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=${MAX_COMMENTS}`, { headers });
+    if (!cr.ok) throw new JiraError(`${key} yorumları alınamadı (${cr.status}); yorumlar eksik kalmasın diye durduruldu. Tekrar dene.`);
+    const cj = await cr.json();
+    rawComments = cj.comments ?? [];
+    totalComments = Math.max(Number(cj.total) || 0, rawComments.length);
+  }
+  const comments = [...rawComments].sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0)).slice(-MAX_COMMENTS);
   return {
     key,
     url: `${base}/browse/${key}`,
@@ -184,7 +202,8 @@ export async function fetchIssue(key: string, baseUrl: string, opts: { email?: s
       const rel = l.outwardIssue ? l.type?.outward : l.type?.inward;
       return `${rel ?? "ilişkili"}: ${o?.key} — ${o?.fields?.summary ?? ""}`;
     }),
-    comments: (f.comment?.comments ?? []).slice(-5).map((c: any) => ({ author: c.author?.displayName ?? "?", created: String(c.created ?? "").slice(0, 10), body: asText(c.body) })),
+    omittedComments: totalComments - comments.length,
+    comments: comments.map((c: any) => ({ author: c.author?.displayName ?? "?", created: String(c.created ?? "").slice(0, 10), body: asText(c.body) })),
     attachments: (f.attachment ?? []).map((a: any) => a.filename),
   };
 }
@@ -211,7 +230,13 @@ export function issueToTask(i: JiraIssue, fetchedAt: Date): string {
       : `## Kabul kriterleri\n\n_Jira'da ayrı bir kabul kriteri alanı yok. Analist, açıklamadan ölçülebilir kriterler çıkaracak ve bunları "Jira'dan türetildi" diye işaretleyecek. Planı onaylamadan önce kontrol et (--approve-plan)._\n\n`) +
     sec("Alt görevler", i.subtasks.map((s) => `- ${s}`).join("\n")) +
     sec("Bağlantılı işler", i.links.map((s) => `- ${s}`).join("\n")) +
-    sec("Son yorumlar", i.comments.map((c) => `**${c.author}** (${c.created}):\n\n${c.body}`).join("\n\n---\n\n")) +
+    sec(
+      "Son yorumlar",
+      i.comments.length
+        ? `_Eskiden yeniye sıralı; en yeni yorum en altta.${i.omittedComments ? ` Daha eski ${i.omittedComments} yorum alınmadı (en yeni ${MAX_COMMENTS} yorum alınır); gerekiyorsa Jira'dan bak.` : ""}_\n\n` +
+            i.comments.map((c) => `**${c.author}** (${c.created}):\n\n${c.body}`).join("\n\n---\n\n")
+        : "",
+    ) +
     sec("Ekler", i.attachments.map((a) => `- ${a} (içerik indirilmedi; gerekiyorsa Jira'dan bak)`).join("\n"))
   ).trimEnd() + "\n";
 }
