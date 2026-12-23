@@ -11,6 +11,44 @@ export const FLOWLOOP_DIR = ".flowloop";
 /** Kullanıcı ayarları (tüm projeler için): ~/.flowloop/config.json — flowloop setup yazar */
 export interface UserConfig {
   jiraBaseUrl?: string;
+  /** Bütün projelerde geçerli Claude modelleri; projenin flowloop.yaml'ındaki model ayarı önceliklidir */
+  models?: ModelPrefs;
+}
+
+export const MODEL_KEYS = ["default", "analist", "developer", "reviewer", "committer"] as const;
+export type ModelKey = (typeof MODEL_KEYS)[number];
+export type ModelPrefs = Partial<Record<ModelKey, string>>;
+/** Arayüzde ve terminalde önerilen modeller; başka bir model adı da yazılabilir */
+export const MODEL_SUGGESTIONS = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+
+/** Geçerli model ayarları; tanınmayan anahtar ve boş değer atılır, geçersiz ad hata verir */
+export function cleanModels(v: unknown): ModelPrefs {
+  const out: ModelPrefs = {};
+  if (!v || typeof v !== "object") return out;
+  for (const k of MODEL_KEYS) {
+    const m = String((v as Record<string, unknown>)[k] ?? "").trim();
+    if (!m) continue;
+    if (!/^[A-Za-z0-9][\w.:/@[\]-]{0,119}$/.test(m)) throw new ConfigError(`Geçersiz model adı (${k}): ${m}`);
+    out[k] = m;
+  }
+  return out;
+}
+
+export interface ResolvedModel {
+  model?: string;
+  from: "proje" | "genel ayar" | "varsayılan";
+}
+/**
+ * Rolün modeli: projede rol → projede genel → bütün projeler için rol → bütün projeler için genel → aracın varsayılanı.
+ * Bütün projeler için olanlar Claude model adlarıdır; Cursor ile çalışırken kullanılmaz.
+ */
+export function modelFor(cfg: { model: string; roles: Partial<Record<Exclude<ModelKey, "default">, { model?: string }>> }, role: Exclude<ModelKey, "default">, o: { home?: string; backend?: string } = {}): ResolvedModel {
+  const own = cfg.roles[role]?.model || cfg.model;
+  if (own) return { model: own, from: "proje" };
+  if (o.backend === "cursor") return { from: "varsayılan" };
+  const u = readUserConfig(o.home).models ?? {};
+  const m = u[role] || u.default;
+  return m ? { model: m, from: "genel ayar" } : { from: "varsayılan" };
 }
 export function userConfigFile(home = os.homedir()): string {
   return path.join(home, ".flowloop", "config.json");

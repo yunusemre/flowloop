@@ -6,6 +6,11 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.20.0 — 2026-12-24
+
+### Yeni
+- **Modeller tek yerden seçilir.** Genel ve rol başına model bütün projelerde geçerlidir: arayüzde **Modeller** düğmesi, terminalde `flowloop models genel=claude-fable-5-2 developer=claude-sonnet-5-6`. Kayıt `~/.flowloop/config.json`. Projenin `flowloop.yaml`'ında model varsa o önceliklidir. Çalıştırma başında hangi rolün hangi modelle çalıştığı yazılır. Cursor ile çalışırken kullanılmaz (`cursor.model`).
+
 ## 1.19.0 — 2026-12-23
 
 ### Yeni

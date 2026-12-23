@@ -11,6 +11,7 @@ import { MutantSandbox } from "./mutant.js";
 import { RelatedRepo } from "./related.js";
 import { currentVersion, readInstallInfo, runUpdate, updateNotice } from "./update.js";
 import { printStatus, runSetup, systemDeps, terminalIO } from "./setup.js";
+import { MODEL_KEYS, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
 import { CONFIG_FILE, ConfigError, DEFAULT_PROJECT_DOCS, FLOWLOOP_DIR, jiraBaseUrl, ensureGitignore, loadConfig, migrateLegacyProject, workDirFor, workDirsFor , globalJiraBase, parseJiraLink, relatedPath, isGitRepo } from "./config.js";
 import { findProjectDocs } from "./projectdocs.js";
 import { mergeConfig } from "./configmerge.js";
@@ -65,6 +66,7 @@ Kullanım:
   flowloop stats [--since 30d] [--json]
                                    Çalıştırmaların ölçüm özeti: başarı, ilk incelemede PASS, tur, insan
                                    müdahalesi, kapsam talepleri, reddedilen işlemler, maliyet ve süre
+  flowloop models [rol=model …]      Bütün projelerde geçerli modeller, ör. flowloop models genel=claude-fable-5-2 developer=claude-sonnet-5-6
   flowloop setup [--force]           Hesap bilgilerini (Claude/Cursor, Jira, git, Bitbucket) adım adım kurar
   flowloop setup --check             Hesapların durumunu gösterir (soru sormaz)
   flowloop update                    flowloop'u kurulduğu kaynaktan günceller
@@ -623,6 +625,29 @@ async function cmdRun(root: string, args: string[], mode: { workspace?: boolean 
   return 0;
 }
 
+/** flowloop models: bütün projelerde geçerli modelleri gösterir ya da değiştirir (rol=model …) */
+function cmdModels(args: string[]): number {
+  const usage = "Kullanım: flowloop models [genel=<model>] [analist=<model>] [developer=<model>] [reviewer=<model>] [committer=<model>]  (boş değer siler, ör. developer=) | flowloop models --reset";
+  const label = (k: string) => (k === "default" ? "genel" : k);
+  let models: ModelPrefs = { ...(readUserConfig().models ?? {}) };
+  if (args.includes("--reset")) models = {};
+  for (const a of args.filter((x) => x !== "--reset")) {
+    const m = /^([a-zçğıöşü]+)=(.*)$/i.exec(a);
+    const key = m && MODEL_KEYS.find((k) => k === m[1].toLowerCase() || label(k) === m[1].toLowerCase());
+    if (!m || !key) throw new FlowloopError(usage);
+    models[key] = m[2];
+  }
+  if (args.length) {
+    writeUserConfig({ models: cleanModels(models) });
+    console.log(color.green("✓ Kaydedildi; bir sonraki çalıştırmada geçerli olur."));
+  }
+  const now = readUserConfig().models ?? {};
+  console.log("Bütün projelerde geçerli modeller (Claude):");
+  for (const k of MODEL_KEYS) console.log(`  ${label(k).padEnd(10)} ${now[k] ?? color.dim(k === "default" ? "Claude Code varsayılanı" : "genel ile aynı")}`);
+  console.log(color.dim(`Örnek modeller: ${MODEL_SUGGESTIONS.join(", ")}\nProjenin flowloop.yaml'ında model varsa o önceliklidir (flowloop check gösterir). ${usage}`));
+  return 0;
+}
+
 /** Terminalde plan onayı */
 async function reviewPlanPrompt(_plan: string, ctx: { round: number; reused: boolean }): Promise<PlanDecision> {
   const options = [
@@ -798,6 +823,7 @@ async function main(): Promise<number> {
   }
   if (cmd === "update") return runUpdate();
   if (cmd === "ui") return cmdUi(rest);
+  if (cmd === "models") return cmdModels(rest);
   if (cmd === "setup") {
     const deps = systemDeps();
     if (rest.includes("--check")) return (await printStatus(deps, { log: console.log }, { network: true })) ? 0 : 1;
@@ -826,8 +852,10 @@ async function main(): Promise<number> {
       cfg.mcp.servers = expandServerNames(cfg.mcp.servers, root);
       console.log(color.green(`✓ ${CONFIG_FILE} geçerli`) + color.dim(`  (stack: ${cfg.stack}, izolasyon: ${cfg.isolation ? "açık" : "KAPALI"})`));
       if (cfg.tech.trim()) console.log(color.dim(cfg.tech.trim()));
+      let backend: string | undefined;
       try {
         const b = chooseBackend(cfg);
+        backend = b.backend;
         console.log(`  ajan     : ${b.backend === "cursor" ? `Cursor CLI (${b.cursorBin})` : "Claude (Agent SDK)"} — ${b.reason}`);
       } catch (e) {
         console.log(color.yellow(`  ajan     : ${(e as Error).message}`));
@@ -839,9 +867,9 @@ async function main(): Promise<number> {
         console.log(`  ilgili   : ${r.name} → ${p} · ${r.edit.length ? `değiştirilebilir: ${r.edit.join(", ")}` : "sadece okunur"}${gitRepo ? ` · test: ${st.commands.testRelated || "—"} (${st.source})` : " · git değil (ortak klasör)"}`);
       }
       await printStatus(systemDeps(jiraBaseUrl(cfg)), { log: console.log });
-      const roles = loadRoles(root, cfg);
+      const roles = loadRoles(root, cfg, { backend });
       for (const r of Object.values(roles)) {
-        console.log(`\n${color.bold(r.name)} ${color.dim(`(${r.source}${r.model ? ", model: " + r.model : ""})`)}`);
+        console.log(`\n${color.bold(r.name)} ${color.dim(`(${r.source}, model: ${r.model ? `${r.model} — ${modelFor(cfg, r.name, { backend }).from}` : "varsayılan"})`)}`);
         console.log(`  araçlar  : ${r.perms.tools.join(", ")}`);
         console.log(`  yazabilir: ${r.perms.edit.join(", ") || "—"}`);
         console.log(`  bash     : ${r.perms.bash.join(" | ") || "—"}`);

@@ -52,11 +52,11 @@ ${extraCfg}`,
 // ───────────── sahte ajan: her rol için senaryo ─────────────
 type Script = (req: AgentRequest, call: number) => string | void;
 class FakeAgent implements AgentRunner {
-  calls: { role: RoleName; prompt: string; mcp: string[] }[] = [];
+  calls: { role: RoleName; prompt: string; mcp: string[]; model?: string }[] = [];
   constructor(private scripts: Partial<Record<RoleName, Script>>, private cost = 0.1) {}
   async run(req: AgentRequest): Promise<AgentResult> {
     const n = this.calls.filter((c) => c.role === req.role).length + 1;
-    this.calls.push({ role: req.role, prompt: req.prompt, mcp: Object.keys(req.extraMcpServers ?? {}) });
+    this.calls.push({ role: req.role, prompt: req.prompt, mcp: Object.keys(req.extraMcpServers ?? {}), model: req.model });
     const text = this.scripts[req.role]?.(req, n) ?? "tamam";
     return { ok: true, text, costUsd: this.cost, denials: [], models: [req.role === "reviewer" ? "claude-opus-4-test" : "claude-sonnet-4-test"] };
   }
@@ -1768,4 +1768,13 @@ test("commit hook'u script commit'ini reddederse iş çökmez: branch kalmaz, uy
   assert.match(s.warnings.join(), /commit'lenemedi.*olmaz/);
   assert.equal(gitOk(["branch", "--list"], root).trim(), "* main");
   assert.ok(s.handoff);
+});
+
+test("bütün projeler için seçilen modeller rollere gider; projedeki rol ayarı önceliklidir", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-mh-"));
+  fs.mkdirSync(path.join(home, ".flowloop"));
+  fs.writeFileSync(path.join(home, ".flowloop/config.json"), JSON.stringify({ models: { default: "genel-m", developer: "dev-m", reviewer: "rev-m" } }));
+  const { agent, s } = await run({}, "roles: { reviewer: { model: proje-m } }", 0.1, {}, undefined, () => home);
+  assert.equal(s!.status, "success");
+  assert.deepEqual(agent.calls.map((c) => [c.role, c.model]), [["analist", "genel-m"], ["developer", "dev-m"], ["reviewer", "proje-m"], ["committer", "genel-m"]]);
 });

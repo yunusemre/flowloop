@@ -6,7 +6,7 @@ import path from "node:path";
 import { runWithBudget, type AgentRequest, type AgentRunner, type BudgetRequest } from "./agent.js";
 import { createRunner, type Backend } from "./backend.js";
 import { BATCH_FILE, BATCH_PREFIX, runBatch } from "./batch.js";
-import { CONFIG_FILE, isGitRepo, loadConfig, workDirsFor, type ExtraRelated } from "./config.js";
+import { CONFIG_FILE, isGitRepo, loadConfig, workDirsFor, type ExtraRelated, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
 import type { Logger } from "./log.js";
 import { attentionLabel, needsDecision, suggestTriage, type AttentionItem, type OpenQuestion } from "./notes.js";
 import {
@@ -909,7 +909,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
         runRoot,
         perms: { tools: ["Read", "Glob", "Grep"], read: ["**", ...withProjects.map((q) => `@${q.name}:**`)], edit: [], bash: [] },
         policy: { repoRoot: s.project.root, runRoot, readDeny: s.project.workspace ? workspaceReadDeny(workspaceRepos(s.project.root)) : cfg.paths.readDeny, forbiddenFlags: {}, extraRoots },
-        model: cfg.roles.analist?.model || cfg.model || undefined,
+        model: modelFor(cfg, "analist", { home, backend: r.backend }).model,
         budgetUsd: cfg.budgets.analist,
         isolation: cfg.isolation,
         claudeMd: true,
@@ -996,6 +996,23 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       return send(res, 200, p.workspace ? workspaceRunList(p.root) : projectRuns(p.root));
     }
     if (m === "GET" && parts[1] === "projects" && parts[3] === "tasks") return send(res, 200, projectTasks(projectByName(decodeURIComponent(parts[2])).root));
+    // bütün projelerde geçerli modeller; seçili projenin kendi ayarı varsa hangileri olduğu da döner
+    if (m === "GET" && url.pathname === "/api/models") {
+      const p = readProjects(home).find((x) => x.name === url.searchParams.get("project"));
+      let own: ModelPrefs = {};
+      try {
+        const cfg = p && !p.workspace ? loadConfig(p.root) : undefined;
+        if (cfg) own = cleanModels({ default: cfg.model, ...Object.fromEntries(Object.entries(cfg.roles).map(([k, v]) => [k, v?.model])) });
+      } catch {
+        /* proje ayarı okunamadı */
+      }
+      return send(res, 200, { models: readUserConfig(home).models ?? {}, suggestions: MODEL_SUGGESTIONS, own });
+    }
+    if (m === "POST" && url.pathname === "/api/models") {
+      const models = cleanModels((await readBody(req)).models);
+      writeUserConfig({ models }, home);
+      return send(res, 200, { models });
+    }
     if (m === "POST" && url.pathname === "/api/projects") {
       const b = await readBody(req);
       return send(res, 200, addProjectsFrom(str(b.path, 1000), home));
