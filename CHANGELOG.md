@@ -6,6 +6,14 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.18.1 — 2026-12-23
+
+### Düzeltme
+- **Eski testler bu işi bloklamaz (.NET, kalan iki durum).** Yeni bir test sınıfının adı eski bir sınıfın adında geçiyorsa (`OrderTests` / `LegacyOrderTests`) eski kırık test yeni sayılıyordu; artık base'de de aynı filtre koşar. Test projesi bu işten önce de derlenmiyorsa iş durmaz, testler "doğrulanmadı" olarak raporlanır; bu işle gelen derleme hatası yine bloklar.
+
+### Dokümantasyon
+- README ve KULLANIM ilk kez kullanacak biri için yeniden düzenlendi: baştan sona ilk görev, Jira'sız kullanım, GitHub/GitLab push erişimi, tanınmayan teknolojiler, verinin nereye gittiği, kaldırma ve sık sorulanlar.
+
 ## 1.18.0 — 2026-12-23
 
 ### Yeni

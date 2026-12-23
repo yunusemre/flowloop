@@ -99,3 +99,24 @@ test("sadece testler kırmızı mı", () => {
   assert.equal(onlyTestsRed([{ ...t, env: "Docker" }]), false);
   assert.equal(onlyTestsRed([]), false);
 });
+
+test("dotnet: yeni test sınıfının filtresi eski kırık sınıfla eşleşse de, base'de olmayan dosya için aynı filtre base'de koşar", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-filter-"));
+  fs.mkdirSync(path.join(wt, "App.Tests"));
+  fs.writeFileSync(path.join(wt, "App.Tests/App.Tests.csproj"), "<Project Sdk='x' />");
+  const c = configSchema.parse({ version: 2, commands: { testRelated: 'dotnet test {{testProject}} --filter "{{testFilter}}"' }, paths: { edit: ["**"] } });
+  const old = "  Failed App.Tests.LegacyOrderTests.Old [5 ms]";
+  const run = (after: string, base: string) => new ScopedChecks(c, wt, "/w/base", fake({ [`${wt}$ dotnet`]: { code: 1, out: after }, "/w/base$ dotnet": { code: 1, out: base } })).tests(["App.Tests/OrderTests.cs"], []);
+  assert.equal(run(old, old.replace("5 ms", "8 ms")).status, "ok");
+  assert.equal(run(old + "\n  Failed App.Tests.OrderTests.New [1 ms]", old).details, "Failed App.Tests.OrderTests.New");
+  // test projesi önceden de derlenmiyorsa bloklamaz; bu işle gelen derleme hatası bloklar
+  const err = "App.Tests/Old.cs(3,1): error CS0103: eski";
+  const skip = run(err, err.replace("3,1", "9,1"));
+  assert.equal(skip.status, "skip");
+  assert.match(skip.summary, /doğrulanmadı/);
+  assert.equal(run(err + "\nApp.Tests/OrderTests.cs(1,1): error CS0246: yeni", err).status, "fail");
+  assert.equal(run(err, "").status, "fail");
+});
