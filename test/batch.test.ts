@@ -220,3 +220,23 @@ test("toplu çalışma: başarısız denemenin branch'e eklediği commit arşivl
   assert.match(archived, /^flowloop-arsiv\/KG-1-fiyat-ekrani-kg-1-/);
   assert.match(gitOk(["log", "-1", "--format=%s", archived], root), /izinsiz commit/);
 });
+
+test("toplu çalışma: kod değişikliği gerekmeyen görev (ilk ya da arada) sırayı bozmaz", async () => {
+  for (const manualKey of ["KG-2", "KG-1"]) {
+    const root = makeRepo();
+    const agent = new FakeAgent(scripts({
+      analist: (req, n) => {
+        if (!/TOPLU PLANLAMA/.test(req.prompt) && keyOf(req) === manualKey) {
+          fs.writeFileSync(path.join(req.runRoot, "plan.md"), "# Plan\nAK-1\n\n## Kod değişikliği\nGerekmiyor: veri işi.\n- SQL'i çalıştır\n");
+          return;
+        }
+        return scripts().analist!(req, n);
+      },
+    }));
+    const st = await runBatch({ root, taskFiles: files, agent, log: silentLogger(), noFetch: true, questionsMode: "assume" });
+    assert.equal(st.status, "success");
+    assert.equal(st.tasks.find((t) => t.key === manualKey)!.commits!.length, 0);
+    assert.equal(gitOk(["log", "--format=%s", `main..${st.branch}`], root).split("\n").length, 2, "diğer iki görev aynı branch'te");
+    assert.equal(agent.calls.filter((c) => c.role === "developer").length, 2);
+  }
+});

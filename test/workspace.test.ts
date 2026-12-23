@@ -195,3 +195,18 @@ test("workspace: panelden proje seçmeden görev; değişecek repo meşgul sayı
     await ui.close();
   }
 });
+
+test("workspace: kod değişikliği gerekmiyorsa hiçbir repoda çalışma açılmadan başarıyla biter", async () => {
+  const ws = makeWorkspace();
+  const agent = new FakeAgent({
+    analist: (req) => void fs.writeFileSync(path.join(req.runRoot, "plan.md"), PLAN("- backend: salt okunur") + "\n## Kod değişikliği\nGerekmiyor: veri işi.\n- SQL'i çalıştır\n"),
+  });
+  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/KG-7.md", { info() {}, ok() {}, warn() {} });
+  const s = await runWorkspaceTask({ dir: ws, taskFile, agent, log: silentLogger(), noFetch: true });
+  assert.equal(s.status, "success");
+  assert.deepEqual(s.noCode, { reason: "veri işi.", manual: ["SQL'i çalıştır"] });
+  assert.deepEqual(agent.calls.map((c) => c.role), ["analist"]);
+  assert.equal(workspaceRuns(ws)[0].status, "success");
+  assert.equal(workspaceRunList(ws)[0].status, "success");
+  assert.equal(gitOk(["branch", "--list"], path.join(ws, "backend")).trim(), "* main");
+});

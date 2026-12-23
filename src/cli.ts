@@ -679,6 +679,15 @@ async function runInWorkspace(dir: string, inputs: string[], values: Record<stri
 
 function printDone(root: string, s: RunSummary, log: ReturnType<typeof consoleLogger>): void {
   log.step("BİTTİ");
+  if (s.noCode) {
+    console.log(`
+  Kod değişikliği gerekmedi; branch ve commit yok.${s.noCode.reason ? `\n  Neden   : ${s.noCode.reason}` : ""}
+  Maliyet : ${s.backend === "cursor" ? "Cursor aboneliği (maliyet bildirilmez)" : "$" + s.totalCostUsd.toFixed(2)}
+  Kayıt   : ${path.join(s.runDir!, "run.json")}${s.jiraCommentUrl ? `\n  Jira    : ${s.jiraCommentUrl}` : ""}`);
+    if (s.noCode.manual.length) console.log(color.bold("\n  Elle yapılacaklar:") + "\n" + s.noCode.manual.map((t) => `    [ ] ${t.replace(/\n/g, "\n        ")}`).join("\n"));
+    for (const w of s.warnings) console.log(color.yellow(`  ! ${w}`));
+    return;
+  }
   for (const c of s.commits) console.log(`  ${c}`);
   console.log(`
   Branch  : ${s.branch}
