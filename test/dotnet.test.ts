@@ -161,3 +161,10 @@ test("CSharpier uzantıları commit hook'unun (Husky.Net) include listesinden ge
   assert.deepEqual(csharpierExtensions(runner), ["cs", "csx", "slnx", "xml", "xaml"]);
   assert.deepEqual(csharpierExtensions(""), ["cs", "csx"]);
 });
+
+test("test filtresi .csproj ve veri dosyalarından üretilmez; sadece .csproj değiştiyse proje yine koşar", () => {
+  const root = repo({ "Test/App.Tests/App.Tests.csproj": "<Project Sdk='x' />", "Test/App.Tests/PriceTests.cs": "" });
+  const cmd = 'dotnet test {{testProject}} --filter "{{testFilter}}"';
+  assert.equal(fillFiles(cmd, ["Test/App.Tests/App.Tests.csproj", "Test/App.Tests/PriceTests.cs", "Test/App.Tests/data.sql"], root), `dotnet test 'Test/App.Tests/App.Tests.csproj' --filter "FullyQualifiedName~PriceTests"`);
+  assert.equal(fillFiles(cmd, ["Test/App.Tests/App.Tests.csproj"], root), `dotnet test 'Test/App.Tests/App.Tests.csproj' --filter "FullyQualifiedName~App.Tests"`);
+});
