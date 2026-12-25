@@ -1,6 +1,6 @@
 # flowloop Kullanım Kılavuzu
 
-flowloop bir geliştirme görevini dört rollü bir AI ekibine yaptırır ve sonucu push'lanmış bir branch ile PR bağlantısı olarak teslim eder. Görev Jira'dan geldiyse kayda özet bir yorum da yazar. Merge her zaman insandadır.
+flowloop bir geliştirme görevini beş rollü bir AI ekibine yaptırır ve sonucu push'lanmış bir branch ile PR bağlantısı olarak teslim eder. Görev Jira'dan geldiyse kayda özet bir yorum da yazar. Merge her zaman insandadır.
 
 ## Nereden başlamalı
 
@@ -11,6 +11,7 @@ flowloop bir geliştirme görevini dört rollü bir AI ekibine yaptırır ve son
 | GitHub ya da GitLab kullanıyorum | [Push erişimi](#push-erişimi-github-gitlab-bitbucket) |
 | Projem Python, Go, Java… | [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
 | Terminal yerine tarayıcı ya da VS Code istiyorum | [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui) |
+| Açık bir PR'ı inceletmek istiyorum | [Kod review](#kod-review) |
 | Rollerin hangi modelle çalışacağını seçmek istiyorum | [Model seçimi](#model-seçimi) (isteğe bağlı) |
 | Bir şey çalışmadı | [13. Sorun giderme](#13-sorun-giderme) |
 | Kodum nereye gidiyor, güvenli mi | [14. Güvenlik ve veri](#14-güvenlik-ve-veri) |
@@ -689,6 +690,43 @@ K-1  Jira "NewBasarsoftOperation kaldırılsın" diyor, referans branch onu tutu
 
 Soru sadece etkileşimli bir terminalde sorulur. Sormadan commit'lemek için `--skip-review` verilir.
 
+### Kod review
+
+Dil bazlı kod incelemesi iki yerde çalışır. İkisinde de ajan sadece okur.
+
+**1. Görev döngüsünün sonunda (kendiliğinden).** Reviewer PASS verdikten sonra, senin onayından önce farkın tamamı incelenir. Bulgular [inceleme maddesi](#inceleme-maddelerini-gözden-geçirme) olarak gelir:
+
+- **Bu işte düzelt** dediklerin developer'a gider; testler, reviewer ve review yeniden çalışır. Review bir çalıştırmada en fazla iki kez çalışır.
+- Ayrıntılı rapor (örnek kodla) sohbette ve çalıştırma klasöründeki `run/review.md` dosyasındadır.
+- Onaylayacak kimse yoksa (`--skip-review`, etkileşimsiz) bulgular işi durdurmaz, "İncelenmesi önerilenler"e yazılır.
+- Review çalışamazsa (bütçe, kullanım limiti) iş uyarıyla devam eder.
+
+**2. Açık bir PR'da.** Bitbucket Cloud ve GitHub desteklenir (Bitbucket Data Center, GitHub Enterprise ve GitLab desteklenmez):
+
+```bash
+flowloop setup bitbucket      # ya da: flowloop setup github (bir kez)
+flowloop review https://bitbucket.org/ekip/repo/pull-requests/12
+flowloop review https://github.com/ekip/repo/pull/12 --effort high
+```
+
+Komutu PR'ın yerel reposunda çalıştır; orada `flowloop init` yapılmış olmalı. Arayüzde **Review** modunu seçip bağlantıyı yapıştırman yeterli, repo kayıtlı projelerden bulunur. Bulgular listelenir, seçtiklerin PR'a satır yorumu olur. Sen seçmeden hiçbir şey yazılmaz; flowloop PR'ı onaylamaz, reddetmez, merge etmez. Aynı PR yeniden incelenirse daha önce yazılmış bulgular tekrar yazılmaz.
+
+| Servis | Gereken izin |
+|---|---|
+| Bitbucket Cloud | "API token with scopes": `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`. Jira token'ı burada çalışmaz |
+| GitHub | `gh auth login` yeterli; ya da Contents (read) ve Pull requests (read and write) izinli token |
+
+**Kurallar.** Farktaki dosyalara göre seçilir: `csharp`, `sql`, `typescript` (JavaScript ve React dahil); `genel` her zaman eklenir. Diğer dillerde sadece genel kurallar kullanılır. Değiştirmek için projede `.flowloop/review/<dil>.md` oluştur; yerleşik olanın yerine geçer. Projenin `CLAUDE.md` ve benzeri kuralları da ajana verilir.
+
+**Ayarlar** (`flowloop.yaml`):
+
+```yaml
+review: { auto: true, effort: "medium", maxComments: 7, budget: 2.0 }
+roles: { review: { model: claude-opus-5-6 } }   # sadece bu projede farklı model istersen
+```
+
+`effort`: `low`, `medium`, `high`, `xhigh`, `max` (Cursor'da kullanılmaz). Bütün projelerde farklı model için `flowloop models review=<model>`; genel model ayarı review'u değiştirmez.
+
 ### Jira'ya düşen yorum
 
 - **Committer'ın yazdığı kısım:** Sorun, Yapılan, Neden bu yaklaşım, Nasıl test edildi.
@@ -888,6 +926,7 @@ Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: a
 | `flowloop runs` | Bu projedeki çalıştırmaları ve durumlarını listeler |
 | `flowloop stats [--since 30d] [--json]` | Çalıştırmaların ölçüm özeti (aşağıya bak) |
 | `flowloop resume <id> -v [--agent cursor]` | Yarım kalan bir çalıştırmayı analiz tekrarlanmadan sürdürür: kontroller → reviewer → commit → push → Jira. Reviewer reddetmişse son geri bildirimle önce developer düzeltir |
+| `flowloop review <PR>` | Açık bir PR'ı inceler (bkz. [Kod review](#kod-review)) |
 | `flowloop task PROJ-123` | Sadece Jira görevini dosyaya çeker (çalıştırmaz) |
 | `flowloop models` | Bütün projelerde geçerli modelleri gösterir ya da değiştirir (bkz. [Model seçimi](#model-seçimi)) |
 | `flowloop clean` | Merge edilmiş çalıştırmaların çalışma klasörlerini ve yerel branch'lerini siler |
@@ -969,6 +1008,7 @@ En çok değiştirilenler:
 | `linkDirs` | Repodan çalışma kopyasına bağlanan klasörler (`node_modules` gibi); tekrar kurulum gerekmez |
 | `tech` | Ajanlara verilen teknoloji özeti; `init` üretir, düzenleyebilirsin |
 | `model` / `roles.<rol>.model` | Bütün rollerin / tek bir rolün modeli, ör. `roles: { reviewer: { model: opus } }`. Boşsa bütün projeler için seçilen [genel ayar](#model-seçimi) |
+| `review` | Dil bazlı kod incelemesi: `auto` (döngü sonunda çalışsın), `effort`, `maxComments`, `budget`. Bkz. [Kod review](#kod-review) |
 | `mutation.enabled` | Reviewer'ın mutasyon testi (varsayılan açık). Kapatmak işi hızlandırır ama testlerin denetimini zayıflatır |
 | `workDir` | Çalışma kopyalarının yeri (varsayılan `~/.flowloop/work`) |
 | `related` | Bağımlı repolar: `name`, `path`, `edit` (bkz. [Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler)) |
@@ -1078,7 +1118,7 @@ Reviewer'ın ve kontrollerin reddettiği konular `.flowloop/lessons.md` dosyası
 |---|---|
 | AI sağlayıcın (Claude kullanıyorsan Anthropic, Cursor kullanıyorsan Cursor) | Görev metni, ajanların okuduğu kod ve kural dosyaları, test çıktıları. Koşullar o hesabının koşullarıdır |
 | Jira (kullanıyorsan) | Özet yorum; seçersen açık sorular |
-| Git sunucun | Push'lanan branch |
+| Git sunucun | Push'lanan branch; PR review'da seçtiğin yorumlar |
 | GitHub | Günde en fazla bir sürüm kontrolü (`FLOWLOOP_NO_UPDATE_CHECK=1` kapatır) |
 
 flowloop'un kendi sunucusu yoktur ve kullanım verisi toplamaz. Kayıtlar, planlar ve sohbetler bilgisayarında kalır.

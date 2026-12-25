@@ -31,6 +31,7 @@ import { Stopwatch, readMutantRuns, timingReport, type TimingEntry } from "./tim
 import { mutantRunsFile, type CheckTools } from "./mutant.js";
 import { computeQuality, qualityReport, type RunQuality } from "./quality.js";
 import { breakdownTable, filesOutside, focusNote, orderTasks, parseBreakdown, planAks, pointBudget, totalPoints, usesBreakdown, validateBreakdown, type BreakdownState } from "./breakdown.js";
+import { isReviewItem, languageRules, parseDiff, parseFindings, reportMarkdown, reviewItems, reviewable, selectFindings, writeDiffFile, type DiffFile, type ReviewRecord } from "./review.js";
 export { MAX_QUESTION_ROUNDS, questionsComment, questionsMarkdown, type QuestionDecision } from "./questions.js";
 
 /** Jira yorumu ve özet için: varsayımlar ve insanın bakması gerekenler */
@@ -613,6 +614,8 @@ export interface RunSummary {
   assumptions?: string[];
   /** İnsanın bakması önerilenler */
   attention?: AttentionItem[];
+  /** Döngünün sonundaki dil bazlı kod incelemesi */
+  review?: ReviewRecord;
   /** Workspace çalıştırması ise: workspace klasörü ve oradaki kaydın kimliği */
   workspace?: { dir: string; runId: string };
   /** Plan kullanıcıya onaya sunuldu mu; baştan analiz sayısı; analistin kırılımı kendiliğinden düzeltme sayısı */
@@ -1196,6 +1199,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       perms: role.perms,
       policy,
       model: role.model,
+      effort: role.effort,
       budgetUsd: budget,
       isolation: cfg.isolation,
       claudeMd: false,
@@ -1210,6 +1214,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     summary.denials.push(...res.denials);
     summary.phases.push({ phase, role: role.name, iteration, costUsd: res.costUsd, sessionId: res.sessionId, models: res.models });
     log.info(`  ${role.name}: $${res.costUsd.toFixed(2)}${res.sessionId ? ` · oturum: ${res.sessionId}` : ""}${res.denials.length ? ` · ${res.denials.length} reddedilen işlem` : ""}`);
+    if (!res.ok && role.name === "review") return res; // review isteğe bağlı: işi durdurmaz
     if (!res.ok && res.budgetExceeded) fail(budgetMessage(cfg, phase, summary.totalCostUsd, role.name));
     if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, summary.backend));
     if (!res.ok) fail(`${role.name} hata ile bitti: ${res.error ?? "bilinmiyor"}${authHint(res.error)}`);
@@ -1500,7 +1505,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const earlierAttention: AttentionItem[] = [];
   const refreshNotes = () => {
     const cur = collectAttention(lastDevText, lastReviewerNote);
-    summary.attention = [...redTestItems(summary), ...earlierAttention.filter((a) => !cur.some((c) => c.text === a.text)), ...cur];
+    summary.attention = [...redTestItems(summary), ...reviewItems(summary.review), ...earlierAttention.filter((a) => !cur.some((c) => c.text === a.text)), ...cur];
     summary.assumptions = [
       ...extractAssumptions(readText(files.plan)),
       ...(summary.questions ?? []).filter((q) => q.assumed).map((q) => `${q.id} cevaplanmadı (${q.text.replace(/\s*\n\s*/g, " ")}) → ${q.assumed}`),
@@ -1650,11 +1655,14 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     log.info("\n" + breakdownTable(all));
   } else if (!(await developLoop("", ""))) fail(`${cfg.maxIterations} turda onay alınamadı. Son geri bildirim run.json ve ${LESSONS_FILE} içinde.`);
   if (statusPorcelain(wt, X).length === 0 && !related.some((r) => r.hasChanges())) fail("Onay geldi ama hiçbir değişiklik yok.");
+  const finalReview = () => runFinalReview({ cfg, root, wt, baseSha, X, related, runRoot, rulesFile: files.rules, summary, log, call, budgetLeft, role: roles.review });
+  if (!opts.reviewChanges) await finalReview();
 
   // ───────────── KULLANICI ONAYI (commit'ten önce) ─────────────
   if (opts.reviewChanges) {
     summary.changesReviewed = true;
     for (let round = 1; ; round++) {
+      await finalReview();
       summary.approvedTree = workingTreeHash(wt, X); // iptal edilirse resume bu içerikten devam eder
       for (const r of related) r.s.approvedTree = r.treeHash();
       refreshNotes();
@@ -1707,6 +1715,78 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   saveSummary();
   vars.relatedChanges = relatedChanges(related);
   return commitAndDeliver({ cfg, root, wt, baseWt, baseSha, baseBranch, branch, jira, X, approved, summary, saveSummary, fail, call, committer: roles.committer, log, opts, files, taskText, related, runRoot, sw });
+}
+
+/** Değişiklik isteğinden sonra review en fazla bu kadar kez çalışır (her turda yeni bulgu açıp işi uzatmasın) */
+const MAX_REVIEW_ROUNDS = 2;
+
+/**
+ * Döngünün sonunda dil bazlı kod incelemesi: reviewer PASS verdikten sonra, kullanıcının onayından önce.
+ * Bulgular inceleme maddesi olur; hangisinin düzeltileceğine kullanıcı karar verir. Review'un kendisi
+ * başarısız olursa (bütçe, limit, okunamayan çıktı) iş durmaz, uyarı yazılır.
+ */
+async function runFinalReview(c: {
+  cfg: ReturnType<typeof loadConfig>;
+  root: string;
+  wt: string;
+  baseSha: string;
+  X: string[];
+  related: RelatedRepo[];
+  runRoot: string;
+  rulesFile: string;
+  summary: RunSummary;
+  log: Logger;
+  call: (role: RoleSpec, phase: string, budget: number, extraVars?: Record<string, string>) => Promise<AgentResult>;
+  budgetLeft: () => number;
+  role: RoleSpec;
+}): Promise<void> {
+  const { cfg, summary: s, log } = c;
+  if (!cfg.review.auto) return;
+  const changedRepos = c.related.filter((r) => r.hasChanges());
+  const tree = [workingTreeHash(c.wt, c.X), ...changedRepos.map((r) => r.treeHash())].join(" ");
+  const prev = s.review;
+  if (prev?.tree === tree) return;
+  if (prev && prev.rounds >= MAX_REVIEW_ROUNDS) {
+    s.review = { ...prev, tree, findings: [] }; // eski bulguların satırları artık geçerli değil; kararlar s.triage'da
+    return;
+  }
+  const skip = (why: string) => {
+    log.warn(`Review tamamlanamadı, iş onsuz devam ediyor: ${why}`);
+    s.warnings.push(`Döngü sonu review çalışmadı: ${why}`);
+    s.review = { tree, rounds: (prev?.rounds ?? 0) + 1, findings: [] };
+  };
+  /** Kullanıcı bu bulguyu "bu işte düzelt" diye mi işaretledi */
+  const wanted = (r: ReviewRecord, i: number) => (s.triage ?? []).some((t) => t.choice === "fix" && t.text === reviewItems(r)[i].text);
+  const files: DiffFile[] = [
+    ...reviewable(parseDiff(diffAgainst(c.wt, c.baseSha, c.X)), cfg.paths.readDeny).files,
+    // ilgili repodaki dosyalar "@ad/yol" diye görünür
+    ...changedRepos.flatMap((r) => reviewable(parseDiff(r.diff(false)), r.readDeny).files.map((f) => ({ ...f, path: `@${r.name}/${f.path}` }))),
+  ];
+  if (!files.length) return;
+  log.step(`REVIEW  (dil bazlı kod incelemesi${prev ? " — düzeltmelerden sonra" : ""})`);
+  // commit için ayrılan bütçeye dokunma
+  const budget = Math.min(cfg.review.budget, c.budgetLeft() - cfg.budgets.commit);
+  if (budget < 0.05) return skip("çalıştırmanın toplam bütçesinde review'a yer kalmadı");
+  const res = await c.call(c.role, "review", budget, {
+    diffFile: writeDiffFile(c.runRoot, files),
+    rulesFile: c.rulesFile,
+    languageRules: languageRules(c.root, files.map((f) => f.path)),
+    maxFindings: String(cfg.review.maxComments),
+    relatedRepos: changedRepos.length ? `Farkta "@ad/" ile başlayan yollar ilgili repolardadır: ${changedRepos.map((r) => `@${r.name}/ → ${r.s.wt}`).join(", ")}. Repolar arası sözleşme (alan adları, tipler, zorunluluk) iki tarafta da uyuşuyor mu, ona da bak.` : "",
+    previousFindings: prev?.findings.length
+      ? prev.findings.map((f, i) => `- ${f.file}:${f.line} — ${f.title}: ${f.fix}${wanted(prev, i) ? "" : " (kullanıcı bu işte düzeltilmesini istemedi: yeniden yazma)"}`).join("\n")
+      : "",
+  });
+  if (!res.ok) return skip(res.limitReached ?? res.error ?? "bilinmiyor");
+  const parsed = parseFindings(res.text);
+  if (!parsed) return skip("çıktı okunamadı");
+  const { findings, dropped } = selectFindings(parsed, files, cfg.review.maxComments);
+  s.review = { tree, rounds: (prev?.rounds ?? 0) + 1, findings };
+  if (dropped.length) log.detail(`Gösterilmeyen bulgular:\n${dropped.join("\n")}`);
+  if (!findings.length) return log.ok(prev ? "Review: açık bulgu kalmadı" : "Review: bulgu yok");
+  const report = reportMarkdown(findings);
+  fs.writeFileSync(path.join(c.runRoot, "review.md"), report + "\n");
+  log.info(`Review: ${findings.length} bulgu\n\n${report}`);
 }
 
 interface CommitCtx {
@@ -2109,7 +2189,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
         limitsNote(role.name, budget, summary.iterations, cfg.maxIterations, summary.backend) +
         (focus && summary.breakdown && (role.name === "developer" || role.name === "reviewer") ? focusNote(focus, summary.breakdown.tasks, role.name) : ""),
       cwd: wt, runRoot, perms: role.perms, policy,
-      model: role.model, budgetUsd: budget, isolation: cfg.isolation, claudeMd: false, log,
+      model: role.model, effort: role.effort, budgetUsd: budget, isolation: cfg.isolation, claudeMd: false, log,
       mutant: role.name === "reviewer" ? mutant : undefined,
       checks: role.name === "developer" || role.name === "reviewer" ? checkTools : undefined,
       extraMcpServers: cfg.mcp.roles.includes(role.name) && Object.keys(userMcp).length ? userMcp : undefined,
@@ -2119,6 +2199,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     summary.denials.push(...res.denials);
     summary.phases.push({ phase, role: role.name, costUsd: res.costUsd, sessionId: res.sessionId, models: res.models });
     log.info(`  ${role.name}: $${res.costUsd.toFixed(2)}${res.denials.length ? ` · ${res.denials.length} reddedilen işlem` : ""}`);
+    if (!res.ok && role.name === "review") return res; // review isteğe bağlı: işi durdurmaz
     if (!res.ok && res.budgetExceeded) fail(budgetMessage(cfg, phase, summary.totalCostUsd, role.name));
     if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, summary.backend));
     if (!res.ok) fail(`${role.name} hata ile bitti: ${res.error ?? "bilinmiyor"}${authHint(res.error)}`);
@@ -2292,10 +2373,16 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     focus = undefined;
   } else if (needsReview) await reviewLoop();
   log.ok(`Sürdürülüyor: ${summary.id} · branch ${branch} · onaylanan içerik ${approved.slice(0, 12)}`);
+  const finalReview = async () => {
+    await runFinalReview({ cfg, root, wt, baseSha, X, related, runRoot, rulesFile: files.rules, summary, log, call, budgetLeft: () => cfg.budgets.total - summary.totalCostUsd, role: roles.review });
+    summary.attention = [...reviewItems(summary.review), ...(summary.attention ?? []).filter((a) => !isReviewItem(a))];
+  };
+  if (!opts.reviewChanges && !summary.userApproved) await finalReview();
   if (opts.reviewChanges && !summary.userApproved) {
     summary.changesReviewed = true;
     summary.changeRequests = summary.changeRequests ?? [];
     for (;;) {
+      await finalReview();
       const round = summary.changeRequests.length + 1;
       const fixRequest = await triageAttention(summary, opts.triage);
       saveSummary();

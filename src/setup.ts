@@ -5,6 +5,7 @@ import path from "node:path";
 import { claudeAvailable, findCursorBin } from "./backend.js";
 import { globalJiraBase, normalizeJiraBase, writeUserConfig } from "./config.js";
 import { color } from "./log.js";
+import { BITBUCKET_API, GITHUB_API, basicAuth, type HostKind } from "./prhost.js";
 import { clipboardCommand, isWindows, openerCommand, readText, which as whichBin } from "./platform.js";
 import { defaultStore, getCredential, mask, type SecretStore } from "./secrets.js";
 
@@ -53,6 +54,7 @@ export const LINKS = {
   anthropicKeys: "https://console.anthropic.com/settings/keys",
   bitbucketSsh: "https://bitbucket.org/account/settings/ssh-keys/",
   cursorInstall: "https://cursor.com/cli",
+  githubToken: "https://github.com/settings/personal-access-tokens/new",
 };
 
 export interface SetupStatus {
@@ -330,6 +332,57 @@ async function setupSsh(io: SetupIO, deps: SetupDeps): Promise<void> {
   await io.pause("Ekledikten sonra Enter'a bas");
   r = sshBitbucket(deps);
   io.log(r.ok ? ok(`Bitbucket SSH${r.user ? `: ${r.user}` : ""}`) : warn("Hâlâ bağlanılamıyor; sonra tekrar dene: ssh -T git@bitbucket.org"));
+}
+
+/**
+ * PR review için giriş: flowloop setup bitbucket | github. Ana kurulumun parçası değildir; sadece PR'lara yorum
+ * yazacak kişi çalıştırır. Döngü sonundaki review için gerekmez.
+ */
+export async function setupPrAccess(kind: HostKind, io: SetupIO, deps: SetupDeps): Promise<boolean> {
+  const status = async (url: string, headers: Record<string, string>) => {
+    try {
+      return (await deps.fetchFn(url, { headers })).status;
+    } catch {
+      return 0;
+    }
+  };
+  let email = "";
+  if (kind === "bitbucket") {
+    io.log(head("Bitbucket PR erişimi"));
+    io.log(color.dim("Jira token'ından ayrı, izinleri seçilmiş bir token gerekir."));
+    email = (await io.ask("Atlassian hesabının e-postası", getCredential("BITBUCKET_EMAIL", deps.store) ?? getCredential("JIRA_EMAIL", deps.store))).trim();
+    if (!email) return io.log(warn("Atlandı.")), false;
+    io.log(`Token oluştur: ${LINKS.jiraToken}  → "Create API token with scopes" → uygulama: Bitbucket`);
+    io.log("İzinler: read:repository:bitbucket, read:pullrequest:bitbucket, write:pullrequest:bitbucket");
+    io.open(LINKS.jiraToken);
+  } else {
+    io.log(head("GitHub PR erişimi"));
+    const gh = deps.run("gh", ["auth", "token", "--hostname", "github.com"], { timeoutMs: 10_000 });
+    if (gh.code === 0 && gh.out.trim()) return io.log(ok("GitHub CLI girişi bulundu; ayrı token gerekmez.")), true;
+    io.log(`GitHub CLI kullanıyorsan "gh auth login" yeterli. Kullanmıyorsan token oluştur: ${LINKS.githubToken}`);
+    io.log("Repository access: inceleyeceğin repolar · Permissions: Contents (read), Pull requests (read and write)");
+    io.open(LINKS.githubToken);
+  }
+  for (let i = 0; i < 3; i++) {
+    const token = (await io.secret("Token'ı yapıştır")).trim();
+    if (!token) return io.log(warn("Atlandı.")), false;
+    const st = kind === "bitbucket"
+      ? await status(`${BITBUCKET_API}/user`, { Authorization: basicAuth(email, token), Accept: "application/json" })
+      : await status(`${GITHUB_API}/user`, { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "flowloop" });
+    if (st === 401) {
+      io.log(warn("Token (ya da e-posta) geçersiz. Tekrar dene."));
+      continue;
+    }
+    // 403: giriş doğru, sadece profil okuma izni yok; bu izin gerekmez
+    if (st !== 200 && st !== 403 && !(await io.confirm(`Doğrulanamadı (HTTP ${st || "bağlantı yok"}). Yine de kaydedilsin mi?`, false))) return false;
+    if (kind === "bitbucket") {
+      deps.store.set("BITBUCKET_EMAIL", email);
+      deps.store.set("BITBUCKET_API_TOKEN", token);
+    } else deps.store.set("GITHUB_TOKEN", token);
+    io.log(ok("Kaydedildi. Dene: flowloop review <PR bağlantısı>"));
+    return true;
+  }
+  return false;
 }
 
 // ───────────── gerçek terminal ve sistem ─────────────

@@ -6,7 +6,7 @@ import path from "node:path";
 import { runWithBudget, type AgentRequest, type AgentRunner, type BudgetRequest } from "./agent.js";
 import { createRunner, type Backend } from "./backend.js";
 import { BATCH_FILE, BATCH_PREFIX, runBatch } from "./batch.js";
-import { CONFIG_FILE, isGitRepo, loadConfig, workDirsFor, type ExtraRelated, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
+import { CONFIG_FILE, isEffort, isGitRepo, loadConfig, type Effort, workDirsFor, type ExtraRelated, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
 import type { Logger } from "./log.js";
 import { attentionLabel, needsDecision, suggestTriage, type AttentionItem, type OpenQuestion } from "./notes.js";
 import {
@@ -25,7 +25,9 @@ import {
 import type { QuestionDecision } from "./questions.js";
 import { PACKAGE_ROOT } from "./roles.js";
 import { readText } from "./platform.js";
+import { ReviewError, parsePrUrl, resolvePrRef, sameRepo } from "./prhost.js";
 import { redact } from "./redact.js";
+import { SEVERITY_LABEL, reportMarkdown, reviewPr, type PrReviewOptions } from "./review.js";
 import { git } from "./git.js";
 import { resolveTaskInput, type Say } from "./tasks.js";
 import { fmtDuration } from "./timing.js";
@@ -377,7 +379,7 @@ export function chatsDir(home = os.homedir()): string {
 }
 export interface ChatRecord {
   id: string;
-  kind: "task" | "ask";
+  kind: "task" | "ask" | "review";
   project: string;
   projectRoot: string;
   title: string;
@@ -418,7 +420,7 @@ export interface Message {
   level: MessageLevel;
   text: string;
 }
-export type PromptKind = "plan" | "questions" | "triage" | "changes" | "scope" | "budget" | "confirm";
+export type PromptKind = "plan" | "questions" | "triage" | "changes" | "scope" | "budget" | "confirm" | "review";
 export interface Prompt {
   id: string;
   kind: PromptKind;
@@ -437,8 +439,8 @@ export class Session {
   /** Çalıştırmanın ana reposu, sohbetin projesinden farklıysa (workspace: planın seçtiği ana repo) */
   runProjectRoot?: string;
   status: "running" | "waiting" | "done" | "failed" = "running";
-  /** task: plan → geliştirme → inceleme → teslim · ask: sadece okuyan ajanla soru-cevap */
-  kind: "task" | "ask" = "task";
+  /** task: plan → geliştirme → inceleme → teslim · ask: sadece okuyan ajanla soru-cevap · review: açık bir PR'ın incelemesi */
+  kind: "task" | "ask" | "review" = "task";
   /** Soru-cevapta ajanın oturumu: takip soruları aynı bağlamla sürer */
   agentSession?: string;
   costUsd = 0;
@@ -467,7 +469,7 @@ export class Session {
 
   static fromRecord(rec: ChatRecord, project: ProjectEntry, emit: (ev: { type: string; session: string; data: unknown }) => void): Session {
     const s = new Session(project, rec.title, emit, rec.id);
-    s.kind = rec.kind === "ask" ? "ask" : "task";
+    s.kind = rec.kind === "ask" || rec.kind === "review" ? rec.kind : "task";
     s.status = rec.status;
     s.startedAt = rec.startedAt ?? Date.now();
     s.costUsd = rec.costUsd ?? 0;
@@ -626,6 +628,11 @@ export function validateAnswer(kind: PromptKind, v: any, payload: any): unknown 
       if (n === 0) return 0;
       return n > 0 && n <= 100 ? n : bad();
     }
+    case "review": {
+      const max = payload?.findings?.length ?? 0;
+      if (!Array.isArray(v.post) || !v.post.every((i: unknown) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < max)) return bad();
+      return [...new Set(v.post as number[])];
+    }
   }
   return bad();
 }
@@ -656,6 +663,8 @@ function describeAnswer(kind: PromptKind, v: any): string {
       return v.action === "expand" ? `Kapsamı genişlet: ${v.repos.join(", ")}` : v.action === "continue" ? "Genişletmeden devam et." : "Durdur.";
     case "budget":
       return v > 0 ? `Ek bütçe: $${Number(v).toFixed(2)}` : "Durdur.";
+    case "review":
+      return v.length ? `${v.length} bulguyu PR'a yorum olarak yaz.` : "PR'a yorum yazma.";
   }
   return "";
 }
@@ -730,6 +739,8 @@ export interface UiOptions {
   createAgent?: (root: string) => { runner: AgentRunner; backend: Backend; reason: string };
   /** Testlerde ek çalıştırma seçenekleri (noFetch, home...) */
   runExtras?: Partial<RunOptions>;
+  /** Testlerde gerçek Bitbucket/GitHub yerine */
+  openHost?: PrReviewOptions["openHost"];
 }
 
 export interface UiServer {
@@ -784,7 +795,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
     if (s.status === "running" || s.status === "waiting") {
       s.status = "failed";
       s.interrupted = true;
-      s.push("warn", s.kind === "ask" ? "Arayüz kapandığında cevap hazırlanıyordu; soruyu tekrar sorabilirsin." : "Arayüz kapandığında bu iş sürüyordu. Kaldığı yerden devam etmek için Devam et'e bas.");
+      s.push("warn", s.kind === "review" ? "Arayüz kapandığında review sürüyordu; PR'a yazılmamış yorumlar kayboldu. Aynı PR'ı yeniden inceletebilirsin." : s.kind === "ask" ? "Arayüz kapandığında cevap hazırlanıyordu; soruyu tekrar sorabilirsin." : "Arayüz kapandığında bu iş sürüyordu. Kaldığı yerden devam etmek için Devam et'e bas.");
     }
   }
   const canResume = (s: Session) => s.kind === "task" && s.status !== "running" && s.status !== "waiting" && !!s.runId && runResumable(s.runProjectRoot ?? s.project.root, s.runId);
@@ -928,6 +939,50 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       s.push("error", e instanceof Error ? e.message : String(e));
     }
     emit({ type: "session", session: s.id, data: { id: s.id, kind: s.kind, project: s.project.name, title: s.title, status: s.status, costUsd: s.costUsd } });
+  };
+
+  /** PR'ın yerel reposu: önce seçili proje (workspace ise içindeki repolar), sonra kayıtlı diğer projeler */
+  const repoForPr = (p: ProjectEntry, input: string): { root: string; ref: ReturnType<typeof resolvePrRef> } => {
+    const roots = (x: ProjectEntry) => (x.workspace ? workspaceRepos(x.root).map((r) => r.root) : [x.root]);
+    if (!parsePrUrl(input)) {
+      if (p.workspace) throw new FlowloopError("Workspace'te PR'ın tam bağlantısını ver; numaradan hangi repo olduğu anlaşılmaz.");
+      return { root: p.root, ref: resolvePrRef(input, p.root) };
+    }
+    const ref = resolvePrRef(input, p.root);
+    const root = [p, ...readProjects(home)].flatMap(roots).find((r) => sameRepo(ref, r));
+    if (!root) throw new FlowloopError(`${ref.repo} reposu kayıtlı projeler arasında yok. O projeyi + Ekle ile ekle.`);
+    return { root, ref };
+  };
+
+  /** PR incelemesi: sadece okuyan ajan bulguları çıkarır; kartta seçilenler PR'a satır yorumu olur */
+  const runReview = async (s: Session, root: string, ref: ReturnType<typeof resolvePrRef>, effort?: Effort) => {
+    const changed = () => emit({ type: "session", session: s.id, data: { id: s.id, kind: s.kind, project: s.project.name, title: s.title, status: s.status, costUsd: s.costUsd } });
+    try {
+      const r = (opts.createAgent ?? ((x: string) => createRunner(loadConfig(x))))(root);
+      const { redact: red } = loadConfig(root);
+      const res = await reviewPr({
+        root, ref, effort, home, agent: r.runner, backend: r.backend, log: s.logger(), openHost: opts.openHost,
+        extendBudget: s.callbacks().extendBudget,
+        choose: (pr, findings) => {
+          s.rename(`PR #${ref.id} · ${pr.title}`.slice(0, 120));
+          const clean = (t: string) => redact(t, red);
+          // rapor sohbette de kalır (kart cevaplanınca kapanır)
+          s.push("info", clean(`Review: ${findings.length} bulgu\n\n${reportMarkdown(findings)}`));
+          return s.ask<number[]>("review", {
+            url: pr.url,
+            findings: findings.map((f) => ({ label: SEVERITY_LABEL[f.severity], at: `${f.file}:${f.line}`, title: clean(f.title), problem: clean(f.problem), why: clean(f.why), fix: clean(f.fix), code: clean(f.code) })),
+          });
+        },
+      });
+      s.costUsd += res.costUsd;
+      s.status = "done";
+      s.push("done", `${res.findings.length ? `${res.findings.length} bulgu · ${res.posted} yorum yazıldı` : "Bulgu yok"}\n${res.pr.url}`);
+    } catch (e) {
+      s.status = "failed";
+      s.pending = undefined;
+      s.push("error", e instanceof Error ? e.message : String(e));
+    }
+    changed();
   };
 
   /** Yarım kalan çalıştırmayı sürdürür: sohbeti varsa aynı sohbette (mesajlar alta eklenir) */
@@ -1100,6 +1155,20 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       void askQuestion(s, question, withProjects);
       return send(res, 200, { session: s.id });
     }
+    if (m === "POST" && url.pathname === "/api/review") {
+      const b = await readBody(req);
+      const p = projectByName(b.project);
+      const input = str(b.pr, 1000).trim();
+      if (!input) throw new FlowloopError("PR bağlantısını ya da numarasını yaz.");
+      const { root, ref } = repoForPr(p, input);
+      const s = new Session(p, `${ref.repo} PR #${ref.id}`, emit);
+      s.kind = "review";
+      sessions.set(s.id, s);
+      emit({ type: "session", session: s.id, data: { id: s.id, kind: s.kind, project: p.name, title: s.title, status: s.status } });
+      s.push("user", input);
+      void runReview(s, root, ref, isEffort(b.effort) ? b.effort : undefined);
+      return send(res, 200, { session: s.id });
+    }
     if (m === "POST" && url.pathname === "/api/runs/delete") {
       const b = await readBody(req);
       const p = projectByName(b.project);
@@ -1138,7 +1207,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       const s = sessions.get(parts[2]);
       if (!s) return send(res, 404, { error: "Oturum yok." });
       if (m === "POST" && parts[3] === "ask") {
-        if (s.kind !== "ask") throw new FlowloopError("Bu bir görev sohbeti; soru için yeni bir soru sohbeti aç.");
+        if (s.kind !== "ask") throw new FlowloopError("Bu bir soru sohbeti değil; soru için yeni bir soru sohbeti aç.");
         if (s.status === "running" || s.status === "waiting") throw new FlowloopError("Önceki cevap bekleniyor.");
         const b = await readBody(req);
         const question = str(b.question, 20000).trim();
@@ -1207,7 +1276,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       }
       await routes(req, res, url);
     } catch (e) {
-      send(res, e instanceof FlowloopError ? 400 : 500, { error: e instanceof Error ? e.message : String(e) });
+      send(res, e instanceof FlowloopError || e instanceof ReviewError ? 400 : 500, { error: e instanceof Error ? e.message : String(e) });
     }
   });
 

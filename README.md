@@ -1,9 +1,9 @@
 # flowloop
 
-flowloop bir geliştirme görevini alır, dört rollü bir AI ekibine yaptırır ve sana incelenmeye hazır bir branch verir. Bilgisayarında çalışır; terminalden, tarayıcıdan ya da VS Code / Cursor içinden kullanılır.
+flowloop bir geliştirme görevini alır, beş rollü bir AI ekibine yaptırır ve sana incelenmeye hazır bir branch verir. Bilgisayarında çalışır; terminalden, tarayıcıdan ya da VS Code / Cursor içinden kullanılır.
 
 ```
-Görev ─► ANALİST ─► plan ─► SENİN ONAYIN ─► DEVELOPER ─► otomatik kontroller ─► REVIEWER ─► SENİN ONAYIN ─► COMMITTER ─► branch + PR bağlantısı
+Görev ─► ANALİST ─► plan ─► SENİN ONAYIN ─► DEVELOPER ─► otomatik kontroller ─► REVIEWER ─► REVIEW ─► SENİN ONAYIN ─► COMMITTER ─► branch + PR bağlantısı
                                                 ▲                                   │
                                                 └────────── eksik varsa geri ◄──────┘
 ```
@@ -133,6 +133,7 @@ Nereden başlayacağını bilmiyorsan:
 | Analist | Güçlü model (Opus, Fable) | Plan yanlışsa sonraki adımlar da yanlış gider |
 | Developer | Sonnet; zor projede Opus | Plan netse çoğu işe yeter |
 | Reviewer | Güçlü ve developer'dan farklı | Aynı model kendi hatasını daha kolay kaçırabilir |
+| Review | Opus 5.6, medium (varsayılan) | Son bakış; hata ve güvenlik sorunlarını arar |
 | Committer | Haiku | Sadece commit mesajı ve özet yazar |
 
 Hesabının eriştiği modelleri seç; güçlü modeller bütçeyi daha hızlı doldurabilir. Tek bir projeye özel model ve Cursor için: [Model seçimi](KULLANIM.md#model-seçimi).
@@ -153,6 +154,7 @@ Hesabının eriştiği modelleri seç; güçlü modeller bütçeyi daha hızlı 
 | `flowloop run <görev> --approve-plan -v` | Görevi çalıştırır; planı sana sorar, adımları canlı gösterir |
 | `flowloop run PROJ-1 PROJ-2` | Birbirine bağlı görevleri sırayla, tek branch'te yapar |
 | `flowloop run PROJ-1234 --refresh` | Jira kaydını (yeni yorumlarıyla) yeniden çeker |
+| `flowloop review <PR bağlantısı>` | Açık bir PR'ı (Bitbucket Cloud, GitHub) inceler, seçtiğin bulguları yorum olarak yazar |
 | `flowloop runs` | Çalıştırmaları ve kimliklerini listeler |
 | `flowloop resume <id> -v` | Yarım kalan işi sürdürür |
 | `flowloop setup` | Hesapları kurar ya da eksikleri tamamlar |
@@ -169,6 +171,7 @@ VS Code / Cursor eklentisi: [kurulum](KULLANIM.md#vs-code--cursor-eklentisi).
 | Analist | Görevi ve kodu okur, kabul kriterli plan yazar | Kod değiştirmek, komut çalıştırmak |
 | Developer | Planı uygular, bu işin testlerini yazar | Commit atmak, izinli yolların dışına yazmak |
 | Reviewer | Kodu inceler, kopyada bilerek bozup testlerin yakaladığını dener, PASS/FAIL verir | Gerçek dosyayı değiştirmek, commit atmak |
+| Review | Döngünün sonunda farkı dil kurallarıyla inceler, bulguları sana sunar | Kod değiştirmek, komut çalıştırmak, sormadan yorum yazmak |
 | Committer | Onayladığın değişikliği commit'ler, özeti yazar | Kod değiştirmek, push yapmak |
 
 Bu sınırlar ajana verilen bir ricadan ibaret değildir: her araç çağrısı kodla yazılmış bir yetki politikasından (`src/policy.ts`) geçer, izinsiz işlem engellenir ve raporda görünür.

@@ -1,3 +1,4 @@
+import type { Effort } from "./config.js";
 import type { Logger } from "./log.js";
 import { createFlowloopServer, type CheckTools, type MutantSandbox } from "./mutant.js";
 import { evaluate, rewriteAliasPaths, type PolicyContext, type RolePermissions } from "./policy.js";
@@ -17,6 +18,8 @@ export interface AgentRequest {
   perms: RolePermissions;
   policy: PolicyContext;
   model?: string;
+  /** Akıl yürütme seviyesi (Claude); boşsa modelin varsayılanı */
+  effort?: Effort;
   budgetUsd: number;
   isolation: boolean;
   claudeMd: boolean;
@@ -125,6 +128,7 @@ export class SdkAgentRunner implements AgentRunner {
         cwd: req.cwd,
         additionalDirectories: [req.runRoot, ...(req.extraDirs ?? [])],
         model: req.model,
+        ...(req.effort ? { effort: req.effort } : {}),
         maxBudgetUsd: req.budgetUsd,
         ...(req.resumeSessionId ? { resume: req.resumeSessionId } : {}),
         permissionMode: "default",

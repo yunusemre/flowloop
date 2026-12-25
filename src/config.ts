@@ -15,7 +15,7 @@ export interface UserConfig {
   models?: ModelPrefs;
 }
 
-export const MODEL_KEYS = ["default", "analist", "developer", "reviewer", "committer"] as const;
+export const MODEL_KEYS = ["default", "analist", "developer", "reviewer", "review", "committer"] as const;
 export type ModelKey = (typeof MODEL_KEYS)[number];
 export type ModelPrefs = Partial<Record<ModelKey, string>>;
 /** Arayüzde ve terminalde önerilen modeller; başka bir model adı da yazılabilir */
@@ -34,6 +34,14 @@ export function cleanModels(v: unknown): ModelPrefs {
   return out;
 }
 
+/** Review kendi modeliyle çalışır: genel model ayarı onu değiştirmez, sadece review için yapılan seçim değiştirir */
+export const REVIEW_MODEL = "claude-opus-5-6";
+
+/** Review'un akıl yürütme seviyeleri */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+export const isEffort = (v: unknown): v is Effort => (EFFORTS as readonly unknown[]).includes(v);
+
 export interface ResolvedModel {
   model?: string;
   from: "proje" | "genel ayar" | "varsayılan";
@@ -43,10 +51,11 @@ export interface ResolvedModel {
  * Bütün projeler için olanlar Claude model adlarıdır; Cursor ile çalışırken kullanılmaz.
  */
 export function modelFor(cfg: { model: string; roles: Partial<Record<Exclude<ModelKey, "default">, { model?: string }>> }, role: Exclude<ModelKey, "default">, o: { home?: string; backend?: string } = {}): ResolvedModel {
-  const own = cfg.roles[role]?.model || cfg.model;
+  const own = cfg.roles[role]?.model || (role === "review" ? "" : cfg.model);
   if (own) return { model: own, from: "proje" };
   if (o.backend === "cursor") return { from: "varsayılan" };
   const u = readUserConfig(o.home).models ?? {};
+  if (role === "review") return u.review ? { model: u.review, from: "genel ayar" } : { model: REVIEW_MODEL, from: "varsayılan" };
   const m = u[role] || u.default;
   return m ? { model: m, from: "genel ayar" } : { from: "varsayılan" };
 }
@@ -217,7 +226,7 @@ export const configSchema = z
         /** Sunucu adları; "auto" = ~/.claude.json'da bu repo için tanımlı kod hafızası sunucuları */
         servers: z.array(z.string()).default(["auto"]),
         tools: z.array(z.string()).default(["search_similar", "read_graph", "get_implementation"]),
-        roles: z.array(z.enum(["analist", "developer", "reviewer", "committer"])).default(["analist", "developer", "reviewer"]),
+        roles: z.array(z.enum(["analist", "developer", "reviewer", "review", "committer"])).default(["analist", "developer", "reviewer"]),
       })
       .strict()
       .default({ servers: ["auto"], tools: ["search_similar", "read_graph", "get_implementation"], roles: ["analist", "developer", "reviewer"] }),
@@ -267,6 +276,19 @@ export const configSchema = z
       })
       .strict()
       .default({ analist: 2, gelistir: 6, commit: 1, total: 15 }),
+    /** Dil bazlı kod incelemesi: görev döngüsünün sonunda ve PR'larda (flowloop review). Modeli: roles.review.model */
+    review: z
+      .object({
+        /** Görev döngüsünün sonunda kendiliğinden çalışsın mı */
+        auto: z.boolean().default(true),
+        /** Akıl yürütme seviyesi (Claude) */
+        effort: z.enum(EFFORTS).default("medium"),
+        /** Bir incelemede en fazla bulgu / PR yorumu */
+        maxComments: z.number().int().min(1).max(30).default(7),
+        budget: z.number().positive().default(2),
+      })
+      .strict()
+      .default({ auto: true, effort: "medium", maxComments: 7, budget: 2 }),
     maxIterations: z.number().int().min(1).max(10).default(3),
     model: z.string().default(""),
     roles: z
@@ -274,6 +296,7 @@ export const configSchema = z
         analist: roleOverride.optional(),
         developer: roleOverride.optional(),
         reviewer: roleOverride.optional(),
+        review: roleOverride.optional(),
         committer: roleOverride.optional(),
       })
       .strict()

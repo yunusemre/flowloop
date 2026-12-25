@@ -18,8 +18,8 @@ import { isWindows, readText, which } from "./platform.js";
  *
  * Gizli bilgiler ajanlara ortam değişkeni olarak GEÇMEZ (bkz. agentEnv).
  */
-export const SECRET_NAMES = ["JIRA_API_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
-export const PLAIN_NAMES = ["JIRA_EMAIL"] as const;
+export const SECRET_NAMES = ["JIRA_API_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "BITBUCKET_API_TOKEN", "GITHUB_TOKEN"] as const;
+export const PLAIN_NAMES = ["JIRA_EMAIL", "BITBUCKET_EMAIL"] as const;
 export type CredName = (typeof SECRET_NAMES)[number] | (typeof PLAIN_NAMES)[number];
 
 const SERVICE = "flowloop";

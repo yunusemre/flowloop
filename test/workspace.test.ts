@@ -24,7 +24,7 @@ function makeWorkspace(): string {
     w(".gitignore", "node_modules/\n");
     w(
       ".flowloop/flowloop.yaml",
-      `version: 2\nstack: node\nbaseBranch: ""\nbranchName: "{{jira}}-{{slug}}"\ncommands:\n  testRelated: "node --test {{testFiles}}"\npaths: { edit: ["${srcDir}/**", "test/**"], readDeny: [".env", "**/gizli.json"] }\nmutation: { enabled: false }\nworkDir: ${JSON.stringify(path.join(ws, "..", "work"))}\n`,
+      `version: 2\nstack: node\nbaseBranch: ""\nbranchName: "{{jira}}-{{slug}}"\ncommands:\n  testRelated: "node --test {{testFiles}}"\npaths: { edit: ["${srcDir}/**", "test/**"], readDeny: [".env", "**/gizli.json"] }\nmutation: { enabled: false }\nreview: { auto: false }\nworkDir: ${JSON.stringify(path.join(ws, "..", "work"))}\n`,
     );
     const g = (...a: string[]) => gitOk(["-c", "user.name=t", "-c", "user.email=t@t", ...a], root);
     g("init", "-q", "-b", "main");

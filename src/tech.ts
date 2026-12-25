@@ -311,6 +311,7 @@ tech: |
 ${d.tech.map((t) => `  - ${t}`).join("\n") || "  - (doldur)"}
 
 mutation: { enabled: true, testTimeoutSec: 300 }
+review: { auto: true, effort: "medium", maxComments: 7, budget: 2.0 }   # döngü sonunda dil bazlı kod incelemesi; auto: false = kapalı
 budgets: { analist: 2.0, gelistir: 6.0, commit: 1.0, total: 15.0 }   # USD
 maxIterations: 3
 model: ""                        # boş = Claude Code varsayılanı

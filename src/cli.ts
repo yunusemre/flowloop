@@ -10,8 +10,11 @@ import type { MutantContext } from "./cursor.js";
 import { MutantSandbox } from "./mutant.js";
 import { RelatedRepo } from "./related.js";
 import { currentVersion, readInstallInfo, runUpdate, updateNotice } from "./update.js";
-import { printStatus, runSetup, systemDeps, terminalIO } from "./setup.js";
-import { MODEL_KEYS, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
+import { printStatus, runSetup, setupPrAccess, systemDeps, terminalIO } from "./setup.js";
+import { ReviewError, resolvePrRef } from "./prhost.js";
+import { reportMarkdown, reviewPr, type Finding } from "./review.js";
+import { redact } from "./redact.js";
+import { EFFORTS, MODEL_KEYS, MODEL_SUGGESTIONS, REVIEW_MODEL, isEffort, type Effort, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
 import { CONFIG_FILE, ConfigError, DEFAULT_PROJECT_DOCS, FLOWLOOP_DIR, jiraBaseUrl, ensureGitignore, loadConfig, migrateLegacyProject, workDirFor, workDirsFor , globalJiraBase, parseJiraLink, relatedPath, isGitRepo } from "./config.js";
 import { findProjectDocs } from "./projectdocs.js";
 import { mergeConfig } from "./configmerge.js";
@@ -54,6 +57,9 @@ Kullanım:
       --skip-review              İş bitince değişiklikleri sormadan commit/push et
       --dry-run                  Ajan çalıştırmadan prompt ve yetkileri gösterir
       -v, --verbose              Ajanların çıktısını canlı gösterir
+  flowloop review <PR bağlantısı | numara> [--effort low|medium|high|xhigh|max] [--agent claude|cursor] [-v]
+                                   Açık bir PR'ı (Bitbucket Cloud ya da GitHub) dil kurallarıyla inceler; seçtiğin
+                                   bulguları PR'a satır yorumu olarak yazar. Sormadan hiçbir şey yazmaz
   flowloop resume <id> [-v] [--agent claude|cursor] [--skip-review]
                                    Yarım kalan çalıştırmayı sürdürür (kontroller → reviewer → commit → push → Jira)
   flowloop ui [--background] [--port 4317] [--awake] [--no-open]
@@ -68,6 +74,7 @@ Kullanım:
                                    müdahalesi, kapsam talepleri, reddedilen işlemler, maliyet ve süre
   flowloop models [rol=model …]      Bütün projelerde geçerli modeller, ör. flowloop models genel=claude-fable-5-2 developer=claude-sonnet-5-6
   flowloop setup [--force]           Hesap bilgilerini (Claude/Cursor, Jira, git, Bitbucket) adım adım kurar
+  flowloop setup bitbucket | github  PR review için erişim (PR'lara yorum yazacaksan)
   flowloop setup --check             Hesapların durumunu gösterir (soru sormaz)
   flowloop update                    flowloop'u kurulduğu kaynaktan günceller
   flowloop --version                 Sürümü ve kurulum kaynağını gösterir
@@ -489,6 +496,35 @@ async function reviewScopePrompt(info: ScopeReviewInfo): Promise<ScopeDecision> 
   }
 }
 
+/** flowloop review: açık bir PR'ı inceler; yorumlar ancak seçilirse yazılır */
+async function cmdReview(root: string, args: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { effort: { type: "string" }, agent: { type: "string" }, verbose: { type: "boolean", short: "v", default: false } } });
+  if (positionals.length !== 1) throw new FlowloopError("Kullanım: flowloop review <PR bağlantısı | numara> [--effort medium] [-v]");
+  if (values.effort && !isEffort(values.effort)) throw new FlowloopError(`--effort ${EFFORTS.join(" | ")} olmalı (verilen: ${values.effort})`);
+  const ref = resolvePrRef(positionals[0], root);
+  const r = pickRunner(root, values.agent);
+  const show = (fs_: Finding[]) => console.log("\n" + redact(reportMarkdown(fs_)));
+  const tty = process.stdin.isTTY;
+  const res = await reviewPr({
+    root, ref, agent: r.runner, backend: r.backend, log: consoleLogger(values.verbose), effort: values.effort as Effort | undefined,
+    extendBudget: tty ? extendBudgetPrompt : undefined,
+    choose: async (_pr, findings) => {
+      show(findings);
+      if (!tty) return [];
+      for (;;) {
+        const a = (await ask(`\nPR'a hangileri yazılsın? [h]epsi · numaralar (ör. 1,3) · Enter = hiçbiri: `)).trim().toLowerCase();
+        if (!a) return [];
+        if (a === "h" || a === "hepsi") return findings.map((_, i) => i);
+        const n = a.split(/[\s,]+/).map(Number);
+        if (n.every((x) => Number.isInteger(x) && x >= 1 && x <= findings.length)) return n.map((x) => x - 1);
+        console.log(color.yellow(`1-${findings.length} arasında numara yaz.`));
+      }
+    },
+  });
+  console.log(color.dim(`\n${res.findings.length} bulgu · ${res.posted} yorum yazıldı · ${r.backend === "cursor" ? "Cursor aboneliği" : `$${res.costUsd.toFixed(2)}`}`));
+  return 0;
+}
+
 function cmdStats(root: string, args: string[]): void {
   const { values } = parseArgs({ args, options: { since: { type: "string" }, json: { type: "boolean", default: false } } });
   let since: Date | undefined;
@@ -627,7 +663,7 @@ async function cmdRun(root: string, args: string[], mode: { workspace?: boolean 
 
 /** flowloop models: bütün projelerde geçerli modelleri gösterir ya da değiştirir (rol=model …) */
 function cmdModels(args: string[]): number {
-  const usage = "Kullanım: flowloop models [genel=<model>] [analist=<model>] [developer=<model>] [reviewer=<model>] [committer=<model>]  (boş değer siler, ör. developer=) | flowloop models --reset";
+  const usage = "Kullanım: flowloop models [genel=<model>] [analist=<model>] [developer=<model>] [reviewer=<model>] [review=<model>] [committer=<model>]  (boş değer siler, ör. developer=) | flowloop models --reset";
   const label = (k: string) => (k === "default" ? "genel" : k);
   let models: ModelPrefs = { ...(readUserConfig().models ?? {}) };
   if (args.includes("--reset")) models = {};
@@ -643,7 +679,7 @@ function cmdModels(args: string[]): number {
   }
   const now = readUserConfig().models ?? {};
   console.log("Bütün projelerde geçerli modeller (Claude):");
-  for (const k of MODEL_KEYS) console.log(`  ${label(k).padEnd(10)} ${now[k] ?? color.dim(k === "default" ? "Claude Code varsayılanı" : "genel ile aynı")}`);
+  for (const k of MODEL_KEYS) console.log(`  ${label(k).padEnd(10)} ${now[k] ?? color.dim(k === "default" ? "Claude Code varsayılanı" : k === "review" ? `${REVIEW_MODEL} (varsayılan)` : "genel ile aynı")}`);
   console.log(color.dim(`Örnek modeller: ${MODEL_SUGGESTIONS.join(", ")}\nProjenin flowloop.yaml'ında model varsa o önceliklidir (flowloop check gösterir). ${usage}`));
   return 0;
 }
@@ -826,6 +862,10 @@ async function main(): Promise<number> {
   if (cmd === "models") return cmdModels(rest);
   if (cmd === "setup") {
     const deps = systemDeps();
+    if (rest[0] === "bitbucket" || rest[0] === "github") {
+      if (!process.stdin.isTTY) throw new FlowloopError("flowloop setup etkileşimli bir terminal ister.");
+      return (await setupPrAccess(rest[0], terminalIO(), deps)) ? 0 : 1;
+    }
     if (rest.includes("--check")) return (await printStatus(deps, { log: console.log }, { network: true })) ? 0 : 1;
     if (!process.stdin.isTTY) throw new FlowloopError("flowloop setup etkileşimli bir terminal ister (durum için: flowloop setup --check)");
     await runSetup(terminalIO(), deps, { force: rest.includes("--force") });
@@ -901,6 +941,8 @@ async function main(): Promise<number> {
     }
     case "run":
       return cmdRun(root, rest);
+    case "review":
+      return cmdReview(root, rest);
     case "__mutant": {
       // Cursor reviewer'ının mutasyon komutu (iç kullanım)
       const [action, ctxFile] = rest;
@@ -957,7 +999,7 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (e) => {
-    if (e instanceof FlowloopError || e instanceof ConfigError || e instanceof JiraError) {
+    if (e instanceof FlowloopError || e instanceof ConfigError || e instanceof JiraError || e instanceof ReviewError) {
       console.error(color.red("✗ " + e.message));
       process.exit(1);
     }

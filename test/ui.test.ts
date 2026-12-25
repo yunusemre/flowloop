@@ -26,6 +26,7 @@ commands:
   testRelated: "node --test {{testFiles}}"
 paths: { edit: ["src/**", "test/**"], readDeny: [".env"] }
 mutation: { enabled: false }
+review: { auto: false }
 workDir: ${JSON.stringify(path.join(root, "..", path.basename(root) + "-work"))}
 `,
   );

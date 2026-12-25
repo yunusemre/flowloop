@@ -2,13 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import type { FlowloopConfig } from "./config.js";
+import type { Effort, FlowloopConfig } from "./config.js";
 import { FLOWLOOP_DIR, modelFor } from "./config.js";
 import type { RolePermissions } from "./policy.js";
 import { readText } from "./platform.js";
 
-export type RoleName = "analist" | "developer" | "reviewer" | "committer";
-export const ROLE_NAMES: RoleName[] = ["analist", "developer", "reviewer", "committer"];
+/** review: döngünün sonundaki (ve PR'lardaki) dil bazlı kod incelemesi; PASS/FAIL vermez, bulgu listeler */
+export type RoleName = "analist" | "developer" | "reviewer" | "review" | "committer";
+export const ROLE_NAMES: RoleName[] = ["analist", "developer", "reviewer", "review", "committer"];
 
 export const MCP_SERVER = "flowloop";
 export const MUTANT_TOOLS = [`mcp__${MCP_SERVER}__mutant_reset`, `mcp__${MCP_SERVER}__mutant_test`];
@@ -31,6 +32,8 @@ export interface RoleSpec {
   promptTemplate: string;
   perms: RolePermissions;
   model?: string;
+  /** Akıl yürütme seviyesi; boşsa aracın varsayılanı */
+  effort?: Effort;
   /** Şablonun nereden geldiği (yerleşik ya da proje override'ı) */
   source: string;
 }
@@ -108,6 +111,8 @@ function basePermissions(name: RoleName, cfg: FlowloopConfig): RolePermissions {
         bash: prefixes([c.testRelated, c.typecheck, c.lint, ...gitRead, ...extra]),
       };
     }
+    case "review":
+      return { tools: ["Read", "Glob", "Grep"], read: readAll, edit: [], bash: [] };
     case "committer":
       return {
         tools: ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
@@ -143,6 +148,7 @@ export function loadRoles(root: string, cfg: FlowloopConfig, o: { home?: string;
       promptTemplate: body,
       perms: permissionsFor(name, cfg),
       model: modelFor(cfg, name, o).model,
+      effort: name === "review" ? cfg.review.effort : undefined,
       source: file === override ? path.relative(root, override) : "yerleşik",
     };
   }

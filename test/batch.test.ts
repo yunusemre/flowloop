@@ -32,6 +32,7 @@ commands:
   testRelated: "node --test {{testFiles}}"
 paths: { edit: ["src/**", "test/**"], readDeny: [".env"] }
 mutation: { enabled: false }
+review: { auto: false }
 budgets: { analist: 1, gelistir: 3, commit: 0.5, total: 5 }
 maxIterations: 2
 workDir: ${JSON.stringify(path.join(root, "..", path.basename(root) + "-work"))}

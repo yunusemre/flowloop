@@ -6,6 +6,13 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.21.0 — yayınlanmadı
+
+### Yeni
+- **Döngünün sonunda dil bazlı review.** Reviewer PASS verdikten sonra, senin onayından önce ayrı bir rol (`review`) farkı dil kurallarıyla inceler: C#/.NET, SQL, TypeScript/JavaScript ve genel. Bulgular inceleme maddesi olarak gelir; "bu işte düzelt" dediklerin developer'a gider. Varsayılan model `claude-opus-5-6`, seviye `medium`; diğer rollerin modeli değişmez. Kapatmak için `review: { auto: false }`. Çalıştırma başına ek maliyet getirir (sınır: `review.budget`, varsayılan 2 dolar).
+- **PR review.** `flowloop review <PR bağlantısı>` ya da arayüzde **Review** modu açık bir PR'ı inceler; seçtiğin bulguları PR'a satır yorumu olarak yazar. Bitbucket Cloud ve GitHub desteklenir. Erişim: `flowloop setup bitbucket` ya da `flowloop setup github`.
+- Proje kendi inceleme kurallarını `.flowloop/review/<dil>.md` ile yazabilir.
+
 ## 1.20.0 — 2026-12-24
 
 ### Yeni
