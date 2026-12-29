@@ -252,6 +252,32 @@ test("formatter onaydan önce çalışır; commit'lenen = formatlanmış hâl", 
   assert.match(gitOk(["show", `${sum!.branch}:src/fiyat.js`], root), /ekspres=false/);
 });
 
+test("ayar hatası (aracın sürümünde olmayan komut) developer'a gitmez: ilk turda durur, komut ve çıktı gösterilir", async () => {
+  const fmt = `  format: "sh -c 'echo Unrecognized command or argument format >&2; exit 1'"`;
+  const { err, agent } = await run({}, "", 0.1, { commands: `  testRelated: "node --test {{testFiles}}"\n${fmt}` });
+  assert.match(err!, /ortam yüzünden çalışamadı: Komut bulunamadı ya da aracın kurulu sürümünde yok/);
+  assert.match(err!, /Komut {2}: sh -c 'echo Unrecognized/);
+  assert.match(err!, /Unrecognized command or argument format/);
+  assert.equal(agent.calls.filter((c) => c.role === "developer").length, 1);
+});
+
+test("dosyaları anmayan aynı hata iki turda tekrar ederse üçüncü tur harcanmaz", async () => {
+  const fmt = `  format: "sh -c 'echo formatter ayar dosyasi okunamadi >&2; exit 3'"`;
+  const { err, agent } = await run({}, "", 0.1, { commands: `  testRelated: "node --test {{testFiles}}"\n${fmt}` });
+  assert.match(err!, /Aynı hata iki turda birebir tekrar etti[\s\S]*Üçüncü tur harcanmadı/);
+  assert.match(err!, /Kontrol: format — formatter hata verdi\n {2}Komut {2}: sh -c[\s\S]*formatter ayar dosyasi okunamadi[\s\S]*flowloop resume /);
+  assert.equal(agent.calls.filter((c) => c.role === "developer").length, 2);
+  assert.equal(agent.calls.filter((c) => c.role === "reviewer").length, 0);
+});
+
+test("değişen dosyayı anan hata (kod hatası) tekrar etse de developer tur hakkını kullanır", async () => {
+  const fmt = `  format: "sh -c 'echo src/fiyat.js: beklenmeyen token >&2; exit 2'"`;
+  const { err, agent } = await run({}, "", 0.1, { commands: `  testRelated: "node --test {{testFiles}}"\n${fmt}` });
+  assert.ok(err);
+  assert.doesNotMatch(err!, /iki turda birebir/);
+  assert.equal(agent.calls.filter((c) => c.role === "developer").length, 3);
+});
+
 test("linkDirs: node_modules bağlanır, değişiklik sayılmaz", async () => {
   const { s: sum, err } = await run({}, 'linkDirs: ["node_modules"]', 0.1, {}, (root) => {
     fs.mkdirSync(path.join(root, "node_modules", "x"), { recursive: true });

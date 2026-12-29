@@ -15,6 +15,9 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **Arayüz İngilizce de olabilir.** Sohbet arayüzü ve VS Code / Cursor eklentisi Türkçe ve İngilizce. Dil kendiliğinden seçilir: eklentide VS Code / Cursor'un dili, tarayıcıda tarayıcının dili; Türkçe dışındaki her dil İngilizce açılır. Sol üstteki **EN / TR** düğmesiyle elle değiştirilir ve bu tarayıcıda (ya da eklenti panelinde) hatırlanır. Şimdilik sadece arayüzün kendi metinleri: ajanların ilerleme mesajları, kontrol satırları, plan ve Jira yorumu Türkçe kalır.
 - Eklenti 0.4.0: komut adları, durum çubuğu ve bildirimler VS Code / Cursor'un dilinde.
 
+- **Developer'ın düzeltemeyeceği hatada tur harcanmaz.** Bir kontrol iki turda birebir aynı çıktıyla başarısız olursa ve çıktı bu işte değişen dosyaları anmıyorsa flowloop üçüncü turu beklemeden durur; hangi kontrol, çalıştırılan komut ve çıktının sonu yazılır. Değişen dosyayı anan hatalarda (kod hatası) developer tur hakkını kullanmaya devam eder.
+- **Daha çok ortam hatası tanınır.** Docker'a ek olarak: özel paket deposuna erişilemiyor (NuGet `NU1301`/`401`, npm `E401`/`E403`) ve komut bulunamadı / aracın sürümünde yok (`command not found`, `Unrecognized command or argument`). Bunlar developer'a gönderilmez, ilk seferde durulur ve ne yapılacağı yazılır. Formatter hataları da artık bu kontrolden geçer.
+
 ### Değişti
 - Arayüzde, belgelerde ve testlerde örnekler genelleştirildi (ör. `PROJ-123`, `~/projeler`); bir test bunu korur.
 

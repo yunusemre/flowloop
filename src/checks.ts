@@ -22,6 +22,8 @@ export interface CheckResult {
   details?: string;
   /** Kontrol kodla değil ortamla ilgili bir nedenle çalışamadı (ör. Docker kapalı): developer'a gitmez, çalıştırma durur */
   env?: string;
+  /** Çalıştırılan komut (durunca kullanıcıya gösterilir) */
+  command?: string;
 }
 
 export interface CheckRunner {
@@ -35,9 +37,12 @@ export const shellRunner: CheckRunner = { run: (c, cwd) => runConfigured(c, cwd)
  */
 const ISSUE = /\berror\s+[A-Z]{1,8}\d+\s*:|:\s*error\s*:/i;
 
-/** Test ortamı hataları: kod değil makine sorunu (Docker kapalı vb.) */
+/** Ortam ve ayar hataları: kod değil makine ya da ayar sorunu; developer düzeltemez, tur harcanmaz */
 const ENV_FAILURES: [RegExp, string][] = [
   [/DockerUnavailableException|Failed to connect to Docker endpoint|Cannot connect to the Docker daemon|docker\.sock.*(refused|no such file)/i, "Docker çalışmıyor (testler Docker/Testcontainers kullanıyor). Docker Desktop'ı başlatıp tekrar çalıştır."],
+  [/\bNU1301\b|Unable to load the service index for source|Response status code does not indicate success: 40[13]\b/i, "Paket deposuna erişilemiyor (NuGet: kimlik bilgisi ya da ağ). Kimlik bilgisini paket deposunun önerdiği yolla bu makinede tanımla (kullanıcı düzeyindeki NuGet ayarı ya da ortam değişkeni); repoya ya da flowloop.yaml'a yazma."],
+  [/npm ERR! code E40[13]\b|npm error code E40[13]\b|ERR_PNPM_FETCH_40[13]\b|\b401 Unauthorized\b.*registry|registry.*\b401 Unauthorized\b/i, "Paket deposuna erişilemiyor (npm: kimlik bilgisi ya da ağ). Kimlik bilgisini bu makinede tanımla (kullanıcı düzeyindeki .npmrc ya da ortam değişkeni); repoya yazma."],
+  [/(^|\n)[^\n]*\bcommand not found\b|is not recognized as an internal or external command|Could not execute because the specified command or file was not found|Unrecognized command or argument/i, "Komut bulunamadı ya da aracın kurulu sürümünde yok. flowloop.yaml'daki komutu ve aracın sürümünü kontrol et: flowloop check."],
 ];
 /** Test koşucusunun "hiç test bulunamadı/koşmadı" çıktıları */
 const NO_TESTS = /No test is available|No test matches the given testcase filter|Total tests:\s*0\b|\b0 tests? (ran|passed|found)\b|No tests (were )?(found|ran)|Kullanılabilir test yok|Verilen test durumu filtresiyle eşleşen test yok/i;
@@ -121,10 +126,12 @@ export class ScopedChecks {
     if (!cmd || files.length === 0) return { name: "format", status: "skip", summary: "formatter yok" };
     const only = /\{\{files:[a-z0-9,]+\}\}/i.exec(cmd);
     if (only && !fillFiles(only[0], files, this.wt).trim()) return { name: "format", status: "skip", summary: "formatlanacak dosya türü değişmedi" };
-    const r = this.runner.run(fillFiles(cmd, files, this.wt), this.wt);
-    return r.code === 0
-      ? { name: "format", status: "ok", summary: `${files.length} dosya formatlandı` }
-      : { name: "format", status: "fail", summary: "formatter hata verdi", details: clip((r.stdout + r.stderr).split("\n")) };
+    const command = fillFiles(cmd, files, this.wt);
+    const r = this.runner.run(command, this.wt);
+    if (r.code === 0) return { name: "format", status: "ok", summary: `${files.length} dosya formatlandı`, command };
+    const out = (r.stdout + "\n" + r.stderr).trim();
+    const env = envFailure(out);
+    return { name: "format", status: "fail", summary: env ? `formatter ortam yüzünden çalışmadı: ${env}` : "formatter hata verdi", details: clip(out.split("\n")), command, ...(env ? { env } : {}) };
   }
 
   tests(files: string[], baseFiles: string[]): CheckResult {
@@ -137,7 +144,7 @@ export class ScopedChecks {
     const filled = fillFiles(cmd, files, this.wt);
     const envCheck = (out: string): CheckResult | undefined => {
       const env = envFailure(out);
-      return env ? { name: "testler", status: "fail", summary: `testler ortam yüzünden çalışmadı: ${env}`, env } : undefined;
+      return env ? { name: "testler", status: "fail", summary: `testler ortam yüzünden çalışmadı: ${env}`, env, command: filled, details: clip(out.trim().split("\n").slice(-20)) } : undefined;
     };
     if (!filled.trim()) {
       const classic = unrunnableTestProjects(files, this.wt);
@@ -157,10 +164,11 @@ export class ScopedChecks {
           name: "testler",
           status: "fail",
           summary: `komut başarılı döndü ama HİÇ TEST KOŞMADI (${filled})`,
+          command: filled,
           details: "Filtre test sınıflarıyla eşleşmiyor olabilir (filtre test dosyasının adından üretilir: dosya adı = sınıf adı olmalı) ya da proje test koşucusu tarafından tanınmıyor.\n" + clip((r.stdout + "\n" + r.stderr).trim().split("\n").slice(-15)),
         };
       }
-      return { name: "testler", status: "ok", summary: `ilgili testler geçti (${filled})` };
+      return { name: "testler", status: "ok", summary: `ilgili testler geçti (${filled})`, command: filled };
     }
     const env = envCheck(r.stdout + "\n" + r.stderr);
     if (env) return env;
@@ -190,7 +198,7 @@ export class ScopedChecks {
       return { name: "testler", status: "ok", summary: "kırmızı testler base'de de aynı şekilde kırmızı (bu işle gelmedi)" };
     }
     const tail = (r.stdout + "\n" + r.stderr).trim().split("\n").slice(-60);
-    return { name: "testler", status: "fail", summary: `ilgili testler kırmızı (${filled})`, details: clip(fresh.length ? fresh : tail, 60) };
+    return { name: "testler", status: "fail", summary: `ilgili testler kırmızı (${filled})`, details: clip(fresh.length ? fresh : tail, 60), command: filled };
   }
 
   typecheck(files: string[]): CheckResult {
@@ -211,13 +219,14 @@ export class ScopedChecks {
     if (inScope.length === 0) {
       return { name: "tip", status: "ok", summary: `yeni tip hatası yok (projede önceden var olan ${baseCount} hata kapsam dışı)` };
     }
-    return { name: "tip", status: "fail", summary: `${inScope.length} YENİ tip hatası`, details: clip(inScope) };
+    return { name: "tip", status: "fail", summary: `${inScope.length} YENİ tip hatası`, details: clip(inScope), command: cmd };
   }
 
   lint(files: string[], baseFiles: string[]): CheckResult {
     const cmd = this.cfg.commands.lint;
     if (!cmd || files.length === 0) return { name: "lint", status: "skip", summary: "lint yok" };
-    const a = this.runner.run(fillFiles(cmd, files, this.wt), this.wt);
+    const command = fillFiles(cmd, files, this.wt);
+    const a = this.runner.run(command, this.wt);
     const after = lintErrors(normalize(a.stdout + "\n" + a.stderr, this.roots()));
     let base: string[] = [];
     if (baseFiles.length) {
@@ -226,8 +235,30 @@ export class ScopedChecks {
     }
     const fresh = newLines(after, base);
     if (fresh.length === 0) return { name: "lint", status: "ok", summary: `yeni lint hatası yok (değişen ${files.length} dosyada)` };
-    return { name: "lint", status: "fail", summary: `${fresh.length} YENİ lint hatası`, details: clip(fresh) };
+    return { name: "lint", status: "fail", summary: `${fresh.length} YENİ lint hatası`, details: clip(fresh), command };
   }
+}
+
+/**
+ * Developer'ın düzeltemediği hata: başarısız kontroller iki turda birebir aynı ve çıktı bu işte değişen hiçbir
+ * dosyayı anmıyor (kod hatası değil, ayar ya da ortam: yanlış komut, erişilemeyen paket deposu…).
+ * İmza: kontrol adı + repo + normalize edilmiş çıktı. Kod hatası değişen dosyayı andığı için durdurulmaz.
+ */
+export function failureSignature(results: CheckResult[], changedFiles: string[]): string | undefined {
+  const failed = results.filter((r) => r.status === "fail");
+  if (!failed.length) return undefined;
+  const text = failed.map((r) => `${r.summary}\n${r.details ?? ""}`).join("\n");
+  const names = changedFiles.map((f) => f.split(/[\\/]/).pop()!).filter((b) => b.length > 2);
+  if (names.some((b) => text.includes(b))) return undefined;
+  return failed.map((r) => `${r.repo ?? ""}|${r.name}|${r.summary}|${normalize(r.details ?? "", []).join("\n")}`).join("\n---\n");
+}
+
+/** Durunca kullanıcıya gösterilen: hangi kontrol, hangi komut, çıktının sonu */
+export function failureDigest(results: CheckResult[]): string {
+  return redact(results
+    .filter((r) => r.status === "fail")
+    .map((r) => [`  Kontrol: ${r.repo ? `[${r.repo}] ` : ""}${r.name} — ${r.summary}`, r.command ? `  Komut  : ${r.command}` : "", r.details ? `  Çıktı:\n${r.details.split("\n").slice(-20).map((l) => "    " + l).join("\n")}` : ""].filter(Boolean).join("\n"))
+    .join("\n\n"));
 }
 
 /** Bloklayan tek şey kırmızı testler mi (tip, lint, format temiz; ortam sorunu yok) */

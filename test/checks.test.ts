@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ScopedChecks, newLines, normalize, type CheckRunner, onlyTestsRed, redTestsText } from "../src/checks.js";
+import { ScopedChecks, envFailure, failureDigest, failureSignature, newLines, normalize, type CheckRunner, onlyTestsRed, redTestsText } from "../src/checks.js";
 import { configSchema } from "../src/config.js";
 
 const cfg = configSchema.parse({
@@ -119,4 +119,27 @@ test("dotnet: yeni test sınıfının filtresi eski kırık sınıfla eşleşse 
   assert.match(skip.summary, /doğrulanmadı/);
   assert.equal(run(err + "\nApp.Tests/OrderTests.cs(1,1): error CS0246: yeni", err).status, "fail");
   assert.equal(run(err, "").status, "fail");
+});
+
+test("ortam/ayar hataları tanınır; sıradan hata ortam sayılmaz", () => {
+  assert.match(envFailure("error NU1301: Unable to load the service index for source https://pkgs.example.com/nuget/v3/index.json.")!, /NuGet/);
+  assert.match(envFailure("Response status code does not indicate success: 401 (Unauthorized).")!, /Paket deposuna/);
+  assert.match(envFailure("npm ERR! code E401\nnpm ERR! Unable to authenticate")!, /npm/);
+  assert.match(envFailure("sh: 1: csharpier: command not found")!, /Komut bulunamadı/);
+  assert.match(envFailure("'npx' is not recognized as an internal or external command,")!, /Komut bulunamadı/);
+  assert.match(envFailure("Could not execute because the specified command or file was not found.")!, /Komut bulunamadı/);
+  assert.match(envFailure("Unrecognized command or argument 'format'")!, /Komut bulunamadı/);
+  assert.equal(envFailure("error TS2322: Type 'string' is not assignable to type 'number'."), undefined);
+  assert.equal(envFailure("AssertionError: expected 401 to equal 200"), undefined);
+});
+
+test("failureSignature: değişen dosyayı anan hata imzasız (kod hatası); anmayan hata aynı çıktıda aynı imza", () => {
+  const fail = (details: string) => [{ name: "format" as const, status: "fail" as const, summary: "formatter hata verdi", details, command: "fmt" }];
+  assert.equal(failureSignature(fail("src/a.ts(3,1): error"), ["src/a.ts"]), undefined);
+  const a = failureSignature(fail("config okunamadi [12 ms]"), ["src/a.ts"]);
+  assert.ok(a);
+  assert.equal(failureSignature(fail("config okunamadi [40 ms]"), ["src/a.ts"]), a, "süre farkı imzayı değiştirmez");
+  assert.notEqual(failureSignature(fail("baska hata"), ["src/a.ts"]), a);
+  assert.equal(failureSignature([{ name: "lint", status: "ok", summary: "" }], []), undefined);
+  assert.match(failureDigest(fail("satir1\nsatir2")), /Kontrol: format — formatter hata verdi\n {2}Komut {2}: fmt\n {2}Çıktı:\n {4}satir1\n {4}satir2/);
 });

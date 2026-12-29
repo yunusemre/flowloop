@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import picomatch from "picomatch";
 import { runWithBudget, type AgentRequest, type AgentResult, type AgentRunner, type BudgetRequest, type Denial } from "./agent.js";
-import { ScopedChecks, onlyTestsRed, redTestsText, renderReport, type CheckResult, type CheckRunner } from "./checks.js";
+import { ScopedChecks, failureDigest, failureSignature, onlyTestsRed, redTestsText, renderReport, type CheckResult, type CheckRunner } from "./checks.js";
 import { FLOWLOOP_DIR, jiraBaseUrl, loadConfig, mergeRelated, workDirFor, workDirsFor, type ExtraRelated } from "./config.js";
 import { changedExisting, changedPaths, diffAgainst, ensureHookHelpers, failureLines, fillFiles, git, gitOk, headSha, runConfigured, statusPorcelain, workingTreeHash } from "./git.js";
 import type { Logger } from "./log.js";
@@ -521,6 +521,9 @@ export type PlanDecision = { action: "approve" } | { action: "revise"; comment: 
 
 /** Testler kaç turda kırmızı kalırsa iş durmak yerine uyarıyla kullanıcı onayına gider */
 export const RED_TEST_ROUNDS = 2;
+/** Aynı kontrol hatası (bu işin dosyalarını anmayan) iki turda birebir tekrar ederse üçüncü tur harcanmaz */
+const stuckMessage = (results: CheckResult[], id: string) =>
+  `Aynı hata iki turda birebir tekrar etti ve çıktısı bu işte değişen dosyaları anmıyor: developer bunu kodla düzeltemiyor gibi görünüyor (ayar ya da ortam sorunu olabilir). Üçüncü tur harcanmadı.\n${failureDigest(results)}\n  Komutu ya da ortamı düzeltip devam etmek için: flowloop resume ${id}`;
 
 /** Kırmızı testler onay ekranında ve Jira yorumunda madde olarak görünür */
 const redTestItems = (s: RunSummary): AttentionItem[] =>
@@ -1517,6 +1520,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     let gelistirSpent = 0;
     let noChangeWarned = false;
     let redRounds = 0;
+    let lastFailSig: string | undefined;
     for (let i = 1; i <= cfg.maxIterations; i++) {
       turn++;
       summary.iterations = turn;
@@ -1562,7 +1566,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       for (const r of results) (r.status === "fail" ? log.warn : log.info)(`  kontrol · ${r.repo ? `[${r.repo}] ` : ""}${r.name}: ${r.summary}`);
       // ortam sorunu (Docker kapalı vb.) kodla çözülmez: developer'a gönderip tur harcama, dur
       const envFail = results.find((r) => r.env);
-      if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n  Kod değişiklikleri çalışma alanında duruyor; ortamı düzeltip devam etmek için: flowloop resume ${summary.id}`);
+      if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n${failureDigest(results.filter((r) => r.env))}\n  Kod değişiklikleri çalışma alanında duruyor; ortamı düzeltip devam etmek için: flowloop resume ${summary.id}`);
       // kırmızı test işi öldürmez: developer bir kez düzeltmeyi dener, olmazsa kullanıcı onayında uyarı olur (onaylayacak kimse yoksa durur)
       const red = onlyTestsRed(results);
       if (red) redRounds++;
@@ -1570,6 +1574,9 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       summary.redTests = passRed ? redTestsText(results) : undefined;
       if (passRed) log.warn(`Testler hâlâ kırmızı; iş durdurulmuyor, commit'ten önce sana sorulacak: ${summary.redTests}`);
       if (!passRed && results.some((r) => r.status === "fail")) {
+        const sig = red ? undefined : failureSignature(results, files_);
+        if (sig && sig === lastFailSig) fail(stuckMessage(results, summary.id));
+        lastFailSig = sig;
         feedback = `OTOMATİK KONTROLLER başarısız (reviewer'a gidilmedi). Sadece bu işle gelen sorunlar:\n${report}` + (userRequests ? `\n\n${userRequests}` : "");
         appendLessons(root, slug, results.filter((r) => r.status === "fail").map((r) => `❌ ${r.name}: ${r.summary}`), now());
         saveSummary();
@@ -2258,6 +2265,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     let devText = "";
     let devRounds = 0;
     let redRounds = 0;
+    let resumeFailSig: string | undefined;
     assertScope("Developer");
     for (let round = 0; ; round++) {
       // developer hiçbir şey yazamadan yarıda kaldıysa (ör. bağlantı koptu) sürdürme onun turuyla başlar
@@ -2288,13 +2296,16 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
       for (const r of results) (r.status === "fail" ? log.warn : log.info)(`  kontrol · ${r.repo ? `[${r.repo}] ` : ""}${r.name}: ${r.summary}`);
       const report = renderReport(results, { personal: cfg.redact.personal });
       const envFail = results.find((r) => r.env);
-      if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n  Ortamı düzeltip tekrar: flowloop resume ${summary.id}`);
+      if (envFail) fail(`Kontroller ortam yüzünden çalışamadı: ${envFail.env}\n${failureDigest(results.filter((r) => r.env))}\n  Ortamı düzeltip tekrar: flowloop resume ${summary.id}`);
       const red = onlyTestsRed(results);
       if (red) redRounds++;
       const passRed = red && !!opts.reviewChanges && (redRounds >= RED_TEST_ROUNDS || devRounds >= cfg.maxIterations);
       summary.redTests = passRed ? redTestsText(results) : undefined;
       if (passRed) log.warn(`Testler hâlâ kırmızı; iş durdurulmuyor, commit'ten önce sana sorulacak: ${summary.redTests}`);
       if (!passRed && results.some((r) => r.status === "fail")) {
+        const sig = red ? undefined : failureSignature(results, fs_);
+        if (sig && sig === resumeFailSig) fail(stuckMessage(results, summary.id));
+        resumeFailSig = sig;
         feedback = `OTOMATİK KONTROLLER başarısız (reviewer'a gidilmedi). Sadece bu işle gelen sorunlar:\n${report}`;
         continue;
       }
