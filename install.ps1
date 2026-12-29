@@ -164,7 +164,10 @@ New-Item -ItemType Directory -Force -Path $FlowHome | Out-Null
 $groot = (& $npm root -g).Trim()
 $Version = "?"
 try { $Version = (Get-Content (Join-Path $groot "flowloop\package.json") -Raw | ConvertFrom-Json).version } catch { }
-$info = [ordered]@{ mode = $Mode; source = $InstalledFrom; dir = $SrcDir; commit = "$Commit"; version = $Version; installedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }
+# node ve cli yolu: editör eklentisi PATH'e bakmadan bunlarla başlatır (GUI'den açılan editörün PATH'i kısa olabilir)
+$nodeExe = ""
+try { $nodeExe = (Get-Command node -ErrorAction Stop).Source } catch { }
+$info = [ordered]@{ mode = $Mode; source = $InstalledFrom; dir = $SrcDir; commit = "$Commit"; version = $Version; installedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"); node = $nodeExe; cli = (Join-Path $groot "flowloop\dist\src\cli.js") }
 # BOM'suz UTF-8 (Node JSON.parse BOM'u kabul etmez)
 [IO.File]::WriteAllText((Join-Path $FlowHome "install.json"), ($info | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 Ok "flowloop $Version kuruldu ($Mode)"

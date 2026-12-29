@@ -3,7 +3,7 @@
   "cmd.open": "Paneli aç",
   "cmd.openInBrowser": "Arayüzü tarayıcıda aç",
   "cmd.showLog": "Kaydı göster",
-  "config.command": "flowloop komutu (PATH'te değilse tam yolu, ör. ~/.flowloop/bin/flowloop). Arayüz çalışmıyorsa eklenti bununla arka planda başlatır.",
+  "config.command": "İsteğe bağlı. Boş bırak: eklenti flowloop'u kurulum kaydından (~/.flowloop/install.json) bulur ve doğrudan node ile başlatır; VS Code / Cursor Dock'tan açıldığı için kabuğun PATH'ini görmese de çalışır. Sadece bu olmazsa tam yolu yaz (ör. ~/.npm-global/bin/flowloop).",
   "view.sessions": "Süren işler",
   "view.sessions.welcome": "Süren bir iş yok.\n[flowloop'u aç](command:flowloop.open)\nGörev başlatmak, plan onaylamak ve geçmiş çalıştırmalar panelde."
 }

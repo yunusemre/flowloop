@@ -2,7 +2,7 @@
   "name": "flowloop-vscode",
   "displayName": "flowloop",
   "description": "%description%",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "flowloop",
   "private": true,
   "license": "UNLICENSED",
@@ -40,7 +40,7 @@
       "properties": {
         "flowloop.command": {
           "type": "string",
-          "default": "flowloop",
+          "default": "",
           "description": "%config.command%"
         }
       }
@@ -80,7 +80,8 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --skip-license -o flowloop-vscode.vsix"
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --skip-license -o flowloop-vscode.vsix",
+    "test": "npm run build && node --test test/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

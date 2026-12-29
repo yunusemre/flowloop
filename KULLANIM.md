@@ -929,7 +929,7 @@ Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: a
 - **Tema:** panel VS Code temasının renklerini ve koyu/açık ayarını kullanır.
 - **Durum çubuğu:** süren iş ve adımı (`flowloop: PROJ-1234 · GÖREV 2/3`); cevabın beklendiğinde uyarı rengi alır ve panel arkadaysa bildirim çıkar.
 - **Diğer komutlar:** **flowloop: Arayüzü tarayıcıda aç**, **flowloop: Kaydı göster** (sunucuyu başlatırken bir sorun olursa ayrıntı burada).
-- **Ayar:** `flowloop.command`. VS Code dock'tan ya da Finder'dan açıldığında kabuğun PATH'ini görmeyebilir; eklenti komutu senin kabuğunla (login) çalıştırır. Yine bulunamazsa bkz. [Sorun giderme](#13-sorun-giderme): "flowloop başlatılamadı".
+- **Ayar gerekmez.** VS Code / Cursor Dock'tan ya da Finder'dan açıldığında kabuğun PATH'ini (nvm, npm global klasörü) görmez. Eklenti bu yüzden sırayla dener: elle verildiyse `flowloop.command`, sonra kurulum kaydı (`~/.flowloop/install.json`: flowloop'un giriş dosyası ve node; node kayıtta yoksa PATH, nvm/fnm/asdf'teki en yeni 20+ sürüm, Homebrew), en son senin kabuğun (`~/.zshrc` dahil). Hangisinin denendiği **flowloop: Kaydı göster**'de yazar. Hiçbiri olmazsa `flowloop.command`'a tam yolu yaz.
 - **Güvenlik:** sayfa sadece VS Code'un kendi panelinde çerçevelenebilir; başka siteler çerçeveleyemez. Anahtar ve yalnızca bu bilgisayardan erişim kuralları aynıdır.
 
 ## 11. Diğer komutlar
@@ -1092,7 +1092,7 @@ Reviewer'ın ve kontrollerin reddettiği konular `.flowloop/lessons.md` dosyası
 | Belirti | Çözüm |
 |---|---|
 | `command not found: flowloop` | Yeni bir terminal aç. Olmazsa kurulumu tekrar çalıştır; sonunda "PATH'te değil" uyarısı çıkarsa yazdığı `export PATH=...` satırını `~/.zshrc` (bash'te `~/.bashrc`) dosyasına ekle |
-| VS Code eklentisi: `flowloop arayüzü başlatılamadı`, kayıtta `command not found: flowloop` ya da `env: node: No such file` (macOS, zsh) | Eklentinin açtığı kabuk `~/.zshrc`'yi okumaz. Terminalde bir kez: `echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zprofile`. Hemen açmak için: `flowloop ui --background`, sonra paneli tekrar aç |
+| VS Code eklentisi: `flowloop arayüzü başlatılamadı` | Eklenti 0.4.1'den itibaren ayar istemez (kurulum kaydı ve node'u kendisi bulur). Eski eklentiyi güncelle. Yine olmuyorsa **flowloop: Kaydı göster**'de denenen yollar ve hataları yazar; `flowloop update` kurulum kaydını yeniler (node yolu da yazılır). Son çare: `flowloop.command`'a `command -v flowloop` çıktısını yaz |
 | `Jira adresi zorunlu` ama Jira kullanmıyorum | `Ctrl+C` ile çık; bkz. [Jira kullanmıyorsan](#jira-kullanmıyorsan) |
 | `.flowloop/flowloop.yaml bulunamadı` | Projede önce `flowloop init` |
 | `Base branch bulunamadı` | Ana branch'in production, main ya da master değil. `.flowloop/flowloop.yaml` → `baseBranch` |

@@ -13,6 +13,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { launchCandidates, launchEnv, type Launch } from "./launch";
 import { wrapperHtml } from "./wrapper";
 
 /** Eklentinin metinleri: VS Code/Cursor Türkçeyse Türkçe, değilse İngilizce. Panel de bu dili `?lang=` ile alır. */
@@ -110,33 +111,40 @@ async function ensureServer(): Promise<UiState> {
   const st = readState();
   if (await alive(st)) return st!;
   starting ??= (async () => {
-    const cmd = vscode.workspace.getConfiguration("flowloop").get<string>("command") || "flowloop";
-    out.appendLine(t(`flowloop arayüzü başlatılıyor: ${cmd} ui --background --no-open`, `starting the flowloop UI: ${cmd} ui --background --no-open`));
-    // GUI'den açılan VS Code'un PATH'i kabuğunkinden kısa olabilir: kullanıcının kabuğuyla (login) çalıştır
-    const child =
-      process.platform === "win32"
-        ? spawn("cmd.exe", ["/d", "/s", "/c", `${cmd} ui --background --no-open`], { windowsHide: true })
-        : spawn(process.env.SHELL || "/bin/zsh", ["-lc", `${cmd} ui --background --no-open`]);
-    let log = "";
-    child.stdout.on("data", (d) => (log += d));
-    child.stderr.on("data", (d) => (log += d));
-    const code = await new Promise<number>((resolve) => {
-      child.on("error", () => resolve(-1));
-      child.on("close", (c) => resolve(c ?? -1));
-    });
-    out.append(log.replace(/#t=[\w-]+/g, "#t=…"));
-    const now = readState();
-    if (code !== 0 || !(await alive(now))) {
-      throw new Error(
-        t(
-          `flowloop arayüzü başlatılamadı (çıkış ${code}). flowloop kurulu mu? Komut yolu ayarı: flowloop.command. Ayrıntı: "flowloop: Kaydı göster".`,
-          `Couldn't start the flowloop UI (exit ${code}). Is flowloop installed? Command path setting: flowloop.command. Details: "flowloop: Show log".`,
-        ),
-      );
+    // ayar sadece kullanıcı elle verdiyse kullanılır; varsayılan "flowloop" ile PATH'e bağlı kalınmaz
+    const s = vscode.workspace.getConfiguration("flowloop").inspect<string>("command");
+    const configured = [s?.workspaceFolderValue, s?.workspaceValue, s?.globalValue].find((v) => v && v.trim() && v.trim() !== "flowloop");
+    const tries = launchCandidates({ home: os.homedir(), platform: process.platform, env: process.env, configured });
+    let last = -1;
+    for (const l of tries) {
+      out.appendLine(t(`flowloop arayüzü başlatılıyor: ${l.label}`, `starting the flowloop UI: ${l.label}`));
+      last = await runLaunch(l);
+      const now = readState();
+      if (last === 0 && (await alive(now))) return now!;
+      out.appendLine(t(`  olmadı (çıkış ${last}); sıradaki yol deneniyor`, `  failed (exit ${last}); trying the next way`));
     }
-    return now!;
+    throw new Error(
+      t(
+        `flowloop arayüzü başlatılamadı (çıkış ${last}). flowloop kurulu mu? Kuruluysa komutun tam yolunu flowloop.command ayarına yaz. Ayrıntı: "flowloop: Kaydı göster".`,
+        `Couldn't start the flowloop UI (exit ${last}). Is flowloop installed? If it is, put the command's full path in the flowloop.command setting. Details: "flowloop: Show log".`,
+      ),
+    );
   })().finally(() => (starting = undefined));
   return starting;
+}
+
+/** Bir başlatma yolunu dener; çıktı kayda yazılır (adresteki anahtar gizlenir) */
+async function runLaunch(l: Launch): Promise<number> {
+  const child = spawn(l.file, l.args, { windowsHide: true, env: launchEnv(l, process.env, process.platform) });
+  let log = "";
+  child.stdout?.on("data", (d) => (log += d));
+  child.stderr?.on("data", (d) => (log += d));
+  const code = await new Promise<number>((resolve) => {
+    child.on("error", (e) => ((log += String(e)), resolve(-1)));
+    child.on("close", (c) => resolve(c ?? -1));
+  });
+  out.append(log.replace(/#t=[\w-]+/g, "#t=…").split("\n").filter(Boolean).map((x) => `  ${x}`).join("\n") + (log ? "\n" : ""));
+  return code;
 }
 
 /** Açık çalışma alanındaki flowloop kurulu klasörler projeye eklenir; ilki seçili gelir */

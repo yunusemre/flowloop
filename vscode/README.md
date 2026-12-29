@@ -10,7 +10,7 @@ terminal, tarayıcı ve eklenti aynı motoru kullanır.
 - Durum çubuğu: süren iş ve adımı; cevabın beklendiğinde uyarı rengi ve bildirim.
 - **flowloop: Arayüzü tarayıcıda aç**, **flowloop: Kaydı göster**.
 
-Ayar: `flowloop.command` — flowloop PATH'te değilse tam yolu.
+Ayar gerekmez: eklenti flowloop'u kurulum kaydından (`~/.flowloop/install.json`) bulup doğrudan node ile başlatır; editör Dock'tan açılıp kabuğun PATH'ini görmese de çalışır. `flowloop.command` sadece bu olmazsa (tam yol).
 
 Derleme: `npm install && npm run package` → `flowloop-vscode.vsix`.
 Kurulum: VS Code / Cursor → Extensions → `…` → **Install from VSIX…**, ya da `code --install-extension flowloop-vscode.vsix` (Cursor: `cursor --install-extension …`).

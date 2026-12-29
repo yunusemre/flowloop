@@ -191,7 +191,7 @@ fi
 mkdir -p "$HOME/.flowloop"
 VERSION="$(node -p "require('$(npm root -g)/flowloop/package.json').version" 2>/dev/null || echo "?")"
 cat > "$HOME/.flowloop/install.json" <<JSON
-{ "mode": "$MODE", "source": "$INSTALLED_FROM", "dir": "${SRC_DIR}", "commit": "$COMMIT", "version": "$VERSION", "installedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)" }
+{ "mode": "$MODE", "source": "$INSTALLED_FROM", "dir": "${SRC_DIR}", "commit": "$COMMIT", "version": "$VERSION", "installedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "node": "$(command -v node)", "cli": "$(npm root -g)/flowloop/dist/src/cli.js" }
 JSON
 ok "flowloop $VERSION kuruldu ($MODE)"
 

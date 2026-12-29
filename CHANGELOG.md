@@ -6,6 +6,11 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.21.1 — 2026-12-29
+
+### Düzeltildi
+- **VS Code / Cursor eklentisi kurulunca ayarsız çalışır (eklenti 0.4.1).** Dock'tan açılan editör kabuğun PATH'ini görmediği için `flowloop` (ve `node`) bulunamıyor, `flowloop.command`'a yol yazmak gerekiyordu. Eklenti artık flowloop'u kurulum kaydından (`~/.flowloop/install.json`) bulup doğrudan node ile başlatıyor; node kayıtta yoksa PATH'te, nvm/fnm/asdf'te (en yeni 20+) ve Homebrew'da aranır. Olmazsa kabuk `~/.zshrc`'yi de okuyarak denenir. `flowloop.command` artık isteğe bağlı (varsayılanı boş). Kurulum kaydına node ve giriş dosyasının yolu yazılır (`flowloop update` ile yenilenir).
+
 ## 1.21.0 — 2026-12-29
 
 ### Yeni

@@ -20,6 +20,9 @@ export interface InstallInfo {
   commit?: string;
   version?: string;
   installedAt?: string;
+  /** Kurulumda kullanılan node ve flowloop'un giriş dosyası (editör eklentisi PATH'e bakmadan bunlarla başlatır) */
+  node?: string;
+  cli?: string;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

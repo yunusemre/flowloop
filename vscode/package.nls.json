@@ -3,7 +3,7 @@
   "cmd.open": "Open panel",
   "cmd.openInBrowser": "Open the UI in the browser",
   "cmd.showLog": "Show log",
-  "config.command": "The flowloop command (full path if it's not on PATH, e.g. ~/.flowloop/bin/flowloop). If the UI isn't running, the extension starts it in the background with this.",
+  "config.command": "Optional. Leave empty: the extension finds flowloop from its install record (~/.flowloop/install.json) and starts it with node directly, even when VS Code / Cursor was opened from the Dock and doesn't see your shell's PATH. Set the full path only if that fails (e.g. ~/.npm-global/bin/flowloop).",
   "view.sessions": "Running tasks",
   "view.sessions.welcome": "No running tasks.\n[Open flowloop](command:flowloop.open)\nStart tasks, approve plans and see past runs in the panel."
 }
