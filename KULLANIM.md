@@ -472,8 +472,8 @@ flowloop işi bitiremezse ya da bitirdiğinde elle yapılacak bir adım kaldıys
 Birden fazla görev verirsen flowloop onları tek tek değil, birlikte ele alır:
 
 ```bash
-flowloop run IDT-101 IDT-102 IDT-103 --approve-plan -v
-flowloop run --epic IDT-100 --approve-plan -v      # epic'in bitmemiş alt işleri, Jira'daki sırayla
+flowloop run PROJ-101 PROJ-102 PROJ-103 --approve-plan -v
+flowloop run --epic PROJ-100 --approve-plan -v      # epic'in bitmemiş alt işleri, Jira'daki sırayla
 ```
 
 1. **Toplu plan:** analist bütün görevleri (epic verdiysen epic'in açıklamasıyla birlikte) ve kodu okur; planına şunları yazar:
@@ -481,7 +481,7 @@ flowloop run --epic IDT-100 --approve-plan -v      # epic'in bitmemiş alt işle
    - **Bağımlılıklar:** görevler arasındaki bağımlılıklar ve aynı dosyayı değiştirecek görevler.
    - **Görev notları:** her görev için kısa notlar.
    - **Ortak riskler.**
-   - **Açık sorular:** bütün görevlerin açık soruları tek listede, her biri ait olduğu görevle (`S-1 (IDT-102): …`).
+   - **Açık sorular:** bütün görevlerin açık soruları tek listede, her biri ait olduğu görevle (`S-1 (PROJ-102): …`).
 2. **Sorular bir kez:** sorular tek seferde sorulur (bkz. [Açık sorular](#açık-sorular)); cevaplanmadan hiçbir görevin geliştirmesine geçilmez. **[j]** seçilirse her soru kendi Jira kaydına yazılır.
 3. **Plan onayı:** `--approve-plan` verdiysen toplu planı onaylar ya da yorumla güncelletirsin (sırayı değiştirmek dahil).
 4. **Görevler sırayla, tek branch'te:** her görev kendi akışıyla yürür (analist → developer ⇄ reviewer → senin onayın → committer) ve **bir öncekinin commit'lerinin üzerinden** başlar.
@@ -496,7 +496,7 @@ flowloop run --epic IDT-100 --approve-plan -v      # epic'in bitmemiş alt işle
 
 | Seçenek | Anlamı |
 |---|---|
-| `--epic IDT-100` | Görevleri epic'in bitmemiş alt işlerinden al (Jira sırasıyla); ek anahtarlar da yazılabilir |
+| `--epic PROJ-100` | Görevleri epic'in bitmemiş alt işlerinden al (Jira sırasıyla); ek anahtarlar da yazılabilir |
 | `--branch <ad>` | Toplu çalışmanın branch adı (varsayılan: ilk görevden, `branchName` kalıbıyla) |
 | `--approve-plan` | Toplu planı onaya sun (her görevin planı ayrıca sorulmaz) |
 | `--approve-each-plan` | Her görevin kendi planını da onaya sun |
@@ -589,7 +589,7 @@ Analist, birden fazla parçaya ayrılabilen bir işi planda küçük görevlere 
 
   Görev: T1/2 · Puan: 2
 
-  Jira: IDT-22685
+  Jira: PROJ-1234
   ```
 
   İki görev aynı dosyayı değiştirdiyse her commit o dosyanın görevin onaylandığı andaki hâlini taşır. Onay sırasında istediğin değişiklikler son ayrı commit olur. flowloop her commit'in dosyalarını ve içeriğini görevin onaylanan hâliyle karşılaştırır; uymazsa durur.
@@ -735,10 +735,10 @@ roles: { review: { model: claude-opus-5-6 } }   # sadece bu projede farklı mode
 
 ## 7. Workspace: proje seçmeden çalışmak
 
-Projelerin durduğu üst klasör (ör. `~/Desktop/WORK/KG`) bir **workspace**'tir. İçindeki flowloop kurulu repolar (iki seviyeye kadar) workspace'in parçasıdır. Görevi workspace'e verirsin; hangi repoların değişeceğine analist karar verir, sen planla birlikte onaylarsın.
+Projelerin durduğu üst klasör (ör. `~/projeler`) bir **workspace**'tir. İçindeki flowloop kurulu repolar (iki seviyeye kadar) workspace'in parçasıdır. Görevi workspace'e verirsin; hangi repoların değişeceğine analist karar verir, sen planla birlikte onaylarsın.
 
 - **Başlatmak:**
-  - Terminalde: workspace klasöründe `flowloop run IDT-123 --approve-plan`.
+  - Terminalde: workspace klasöründe `flowloop run PROJ-123 --approve-plan`.
   - Sohbet arayüzünde: **+ Ekle** ile üst klasörü ekle. Repolarla birlikte workspace de listenin başına eklenir; onu seçip görevi yaz.
   - VS Code / Cursor'da: üst klasörü aç; eklenti onu workspace olarak seçer.
   - "Birlikte" seçimi workspace'te yoktur.
@@ -761,7 +761,7 @@ Projelerin durduğu üst klasör (ör. `~/Desktop/WORK/KG`) bir **workspace**'ti
   ```
 - **Sürdürme:** yarım kalan iş ana repodaki çalıştırmadan sürer (sohbette **Kaldığı yerden devam et**, ya da ana repoda `flowloop resume <id>`). Analiz aşamasında kalan iş sürdürülemez; görevi yeniden başlatırsın.
 - **Aynı anda:** bir repo aynı anda tek bir işte değiştirilir. Workspace işi plan onaylanınca değişecek repoları meşgul sayar; o repolardan biri başka bir işte değişiyorsa iş durur.
-- **Şimdilik:** workspace'te toplu çalışma (`IDT-1 IDT-2`, `--epic`) yok; onlar bir proje klasöründe çalışır.
+- **Şimdilik:** workspace'te toplu çalışma (`PROJ-1 PROJ-2`, `--epic`) yok; onlar bir proje klasöründe çalışır.
 - **Soru modu** workspace'te bütün repoları okuyarak cevaplar.
 
 ## 8. Birbirine bağımlı projeler
@@ -863,8 +863,8 @@ flowloop ui
 
 Tarayıcı açılır. **Planı onayıma sun** kutusu işaretli gelir; `Jira'dan yeniden çek` ve `Push yapma` kutuları terminaldeki `--refresh` ve `--no-push` ile aynıdır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru**'yu seç ve yaz (Enter gönderir, Shift+Enter yeni satır):
 
-- **İş:** ne yapılmasını istediğini kendi cümlelerinle yaz ("ShipmentService'te desiyi ÖT zorunlu gönderide de işle") ya da Jira anahtarı, bağlantısı veya görev dosyası gir (birbirine bağlı görevler için boşlukla `IDT-1 IDT-2`). Serbest yazılan istek `.flowloop/tasks/istek-<tarih>-<özet>.md` görev dosyası olur; metinde geçen Jira anahtarları bilgi olarak eklenir. Sonra tam akış çalışır: plan → geliştirme → inceleme → senin onayın → commit.
-- **Soru:** seçili projenin (ve "Birlikte" seçtiklerinin) kodu hakkında sor: "desi nerede hesaplanıyor?". Sadece okuyan bir ajan kodu inceleyip `dosya:satır` göstererek cevaplar; hiçbir dosyayı değiştiremez, komut çalıştıramaz, `readDeny` dosyalarını okuyamaz. Aynı sohbette takip sorusu sorabilirsin (bağlam korunur). Soru sohbetleri projeyi meşgul etmez. Cevabın altındaki **Bunu iş olarak başlat** soruyu görev kutusuna, cevabı da göreve not olarak geçirir. Ajanların ilerlemesi mesaj mesaj akar. Karar gereken her yerde bir kart çıkar ve terminaldeki seçeneklerin aynısını sunar:
+- **İş:** ne yapılmasını istediğini kendi cümlelerinle yaz ("OrderService'te indirimi sepet toplamına da uygula") ya da Jira anahtarı, bağlantısı veya görev dosyası gir (birbirine bağlı görevler için boşlukla `PROJ-1 PROJ-2`). Serbest yazılan istek `.flowloop/tasks/istek-<tarih>-<özet>.md` görev dosyası olur; metinde geçen Jira anahtarları bilgi olarak eklenir. Sonra tam akış çalışır: plan → geliştirme → inceleme → senin onayın → commit.
+- **Soru:** seçili projenin (ve "Birlikte" seçtiklerinin) kodu hakkında sor: "indirim nerede hesaplanıyor?". Sadece okuyan bir ajan kodu inceleyip `dosya:satır` göstererek cevaplar; hiçbir dosyayı değiştiremez, komut çalıştıramaz, `readDeny` dosyalarını okuyamaz. Aynı sohbette takip sorusu sorabilirsin (bağlam korunur). Soru sohbetleri projeyi meşgul etmez. Cevabın altındaki **Bunu iş olarak başlat** soruyu görev kutusuna, cevabı da göreve not olarak geçirir. Ajanların ilerlemesi mesaj mesaj akar. Karar gereken her yerde bir kart çıkar ve terminaldeki seçeneklerin aynısını sunar:
 
 | Kart | Seçenekler |
 |---|---|
@@ -875,7 +875,7 @@ Tarayıcı açılır. **Planı onayıma sun** kutusu işaretli gelir; `Jira'dan 
 | Kapsam talebi | Genişlet · Genişletmeden devam · Durdur |
 | Bütçe doldu | Ek bütçeyle devam · Durdur |
 
-- **Projeler:** `flowloop ui`'yi bir projenin içinde çalıştırırsan o proje kendiliğinden eklenir. Başkalarını **+ Ekle** ile eklersin: bir projenin klasörünü ya da projelerin hepsinin durduğu klasörü (ör. `~/Desktop/WORK`) yazabilirsin; üst klasör verilirse altındaki (iki seviyeye kadar) flowloop kurulu repoların hepsi eklenir, kurulu olmayanlar `flowloop init` gerektiği notuyla listelenir. Kayıt `~/.flowloop/projects.json` dosyasında durur; × ile kayıttan çıkarmak dosyalara dokunmaz.
+- **Projeler:** `flowloop ui`'yi bir projenin içinde çalıştırırsan o proje kendiliğinden eklenir. Başkalarını **+ Ekle** ile eklersin: bir projenin klasörünü ya da projelerin hepsinin durduğu klasörü (ör. `~/projeler`) yazabilirsin; üst klasör verilirse altındaki (iki seviyeye kadar) flowloop kurulu repoların hepsi eklenir, kurulu olmayanlar `flowloop init` gerektiği notuyla listelenir. Kayıt `~/.flowloop/projects.json` dosyasında durur; × ile kayıttan çıkarmak dosyalara dokunmaz.
 - **İki (ya da daha fazla) repoyu kapsayan iş:** görev kutusunun altındaki **Birlikte** satırında diğer kayıtlı projeler durur. Tıkladıkça değişir: kapalı → **okur** (ajanlar okur, değiştirmez) → **değiştirir** (developer o projede de yazar). En fazla 4 proje görünür; seçtiklerin her zaman görünür kalır, diğerleri **+ N daha** listesinden (arama kutusuyla) seçilir. Seçtiğin projeler o çalıştırmanın ilgili reposu olur; `flowloop.yaml`'a bir şey yazman gerekmez.
   - Yetki sınırı her projenin kendi ayarıdır: "değiştirir" seçtiğin projede developer en fazla o projenin `paths.edit` yollarına yazabilir, `readDeny` dosyalarını kimse okuyamaz, kontroller o projenin kendi komutlarıyla çalışır.
   - Analist planda "## Repo kapsamı" yazarsa o geçerli olur (daraltabilir); yazmazsa "değiştirir" seçtiklerin açık kalır.
@@ -916,7 +916,7 @@ Sohbet arayüzü editörün içinde de açılır. Eklenti ince bir istemcidir: a
 - **Açmak:** soldaki etkinlik çubuğunda **flowloop** ikonuna, komut paletinde **flowloop: Paneli aç**'a ya da durum çubuğundaki **flowloop**'a tıkla. İkonun görünümünde süren ve cevabını bekleyen işler listelenir; birine tıklamak paneli açar. Panel editörün yanında açılır. Açık çalışma alanında flowloop kuruluysa proje olarak eklenir ve seçili gelir.
 - **Dosyalar:** sohbetteki dosya adlarına (`src/a.ts:42`, ajanın okuduğu ve yazdığı dosyalar) tıklayınca dosya yandaki sütunda o satırda açılır. Süren bir işte dosyanın çalışma kopyasındaki hâli açılır (ajanın değiştirdiği içerik).
 - **Tema:** panel VS Code temasının renklerini ve koyu/açık ayarını kullanır.
-- **Durum çubuğu:** süren iş ve adımı (`flowloop: IDT-22685 · GÖREV 2/3`); cevabın beklendiğinde uyarı rengi alır ve panel arkadaysa bildirim çıkar.
+- **Durum çubuğu:** süren iş ve adımı (`flowloop: PROJ-1234 · GÖREV 2/3`); cevabın beklendiğinde uyarı rengi alır ve panel arkadaysa bildirim çıkar.
 - **Diğer komutlar:** **flowloop: Arayüzü tarayıcıda aç**, **flowloop: Kaydı göster** (sunucuyu başlatırken bir sorun olursa ayrıntı burada).
 - **Ayar:** `flowloop.command`. VS Code dock'tan ya da Finder'dan açıldığında kabuğun PATH'ini görmeyebilir; eklenti komutu senin kabuğunla (login) çalıştırır. Yine bulunamazsa bkz. [Sorun giderme](#13-sorun-giderme): "flowloop başlatılamadı".
 - **Güvenlik:** sayfa sadece VS Code'un kendi panelinde çerçevelenebilir; başka siteler çerçeveleyemez. Anahtar ve yalnızca bu bilgisayardan erişim kuralları aynıdır.

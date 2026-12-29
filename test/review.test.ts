@@ -139,7 +139,7 @@ function makeRepo(extra = ""): string {
   w("src/fiyat.js", "export function fiyat(kg) {\n  return kg <= 5 ? 90 : 140;\n}\n");
   w(".gitignore", "node_modules/\n.flowloop/\n");
   w("CLAUDE.md", "- kural: ana kopya\n");
-  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres\n\nJira: KG-42\n");
+  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres\n\nJira: PROJ-42\n");
   w(".flowloop/flowloop.yaml", `version: 2\nstack: node\nbranchName: "{{jira}}-{{slug}}"\ncommands:\n  testRelated: "node --test {{testFiles}}"\npaths: { edit: ["src/**", "test/**"], readDeny: [".env"] }\nmutation: { enabled: false }\nworkDir: ${JSON.stringify(root + "-work")}\n${extra}`);
   const g = (...a: string[]) => gitOk(a, root);
   g("init", "-q", "-b", "main");

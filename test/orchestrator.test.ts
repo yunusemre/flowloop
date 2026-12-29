@@ -22,7 +22,7 @@ function makeRepo(extraCfg = "", opts: { commands?: string; files?: Record<strin
   w("test/fiyat.test.js", 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { fiyat } from "../src/fiyat.js";\ntest("3 kg", () => assert.equal(fiyat(3), 90));\n');
   w("README.md", "# demo\n");
   w(".gitignore", "node_modules/\n");
-  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres teslimat\n\nJira: KG-42\n\n1. ekspres +50 TL\n");
+  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres teslimat\n\nJira: PROJ-42\n\n1. ekspres +50 TL\n");
   for (const [k, v] of Object.entries(opts.files ?? {})) w(k, v);
   w(
     ".flowloop/flowloop.yaml",
@@ -181,7 +181,7 @@ test("base branch: production → main → master; branch adı Jira'dan", async 
     gitOk(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "chore: main'de ileri commit"], root);
   });
   assert.equal(sum!.baseBranch, "production");
-  assert.equal(sum!.branch, "KG-42-ekspres-teslimat");
+  assert.equal(sum!.branch, "PROJ-42-ekspres-teslimat");
   assert.equal(sum!.baseSha, gitOk(["rev-parse", "production"], root));
 });
 
@@ -297,7 +297,7 @@ test("önceki başarısız çalıştırmadan kalan boş branch temizlenir, -2 ek
   assert.ok(first.err);
   const agent = new FakeAgent(good);
   const s2 = await runTask({ root: first.root, taskFile: ".flowloop/tasks/ekspres.md", agent, log: silentLogger(), noFetch: true, now: () => new Date(2026, 9, 3, 13, 0, 0) });
-  assert.equal(s2.branch, "KG-42-ekspres-teslimat");
+  assert.equal(s2.branch, "PROJ-42-ekspres-teslimat");
 });
 
 test("push + Jira yorumu: branch origin'e gider, yoruma özet + teslim bilgisi eklenir", async () => {
@@ -308,7 +308,7 @@ test("push + Jira yorumu: branch origin'e gider, yoruma özet + teslim bilgisi e
   };
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-origin-"));
   gitOk(["init", "-q", "--bare"], bare);
-  const root = makeRepo('push: true\njira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const root = makeRepo('push: true\njira: { baseUrl: "https://example.atlassian.net", comment: true }');
   gitOk(["remote", "add", "origin", bare], root);
   gitOk(["push", "-q", "origin", "main"], root);
   const agent = new FakeAgent({
@@ -321,22 +321,22 @@ test("push + Jira yorumu: branch origin'e gider, yoruma özet + teslim bilgisi e
   const s = await runTask({ root, taskFile: ".flowloop/tasks/ekspres.md", agent, log: silentLogger(), noFetch: true, jira: { fetchFn, email: "a", token: "t" } });
   assert.equal(s.pushed, true);
   assert.equal(gitOk(["rev-parse", s.branch!], bare), gitOk(["rev-parse", s.branch!], root));
-  assert.equal(posted!.url, "https://kg.atlassian.net/rest/api/2/issue/KG-42/comment");
+  assert.equal(posted!.url, "https://example.atlassian.net/rest/api/2/issue/PROJ-42/comment");
   const body: string = posted!.body.body;
   assert.match(body, /^h3\. Sorun\nPin rengi yanlış\./);
   assert.match(body, /h3\. Teslim/);
-  assert.match(body, /KG-42-ekspres-teslimat/);
+  assert.match(body, /PROJ-42-ekspres-teslimat/);
   assert.match(body, /feat\(fiyat\): ekspres teslimat/);
   assert.match(body, /insan incelemesi/);
   assert.match(body, /Claude ile hazırlandı\* — flowloop \d+\.\d+\.\d+ \(Claude Agent SDK 0\.3\.\d+\)/);
   assert.match(body, /Modeller:\* analist: claude-sonnet-4-test · developer: claude-sonnet-4-test · reviewer: claude-opus-4-test · committer: claude-sonnet-4-test/);
   assert.match(body, /Başlatan:\*/);
-  assert.equal(s.jiraCommentUrl, "https://kg.atlassian.net/browse/KG-42?focusedCommentId=777");
+  assert.equal(s.jiraCommentUrl, "https://example.atlassian.net/browse/PROJ-42?focusedCommentId=777");
 });
 
 test("push ya da Jira başarısız olursa iş kaybolmaz, uyarı verilir", async () => {
   const fetchFn = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "boom" });
-  const root = makeRepo('push: true\njira: { baseUrl: "https://kg.atlassian.net" }');
+  const root = makeRepo('push: true\njira: { baseUrl: "https://example.atlassian.net" }');
   gitOk(["remote", "add", "origin", "/yok/olan/remote"], root);
   const s = await runTask({ root, taskFile: ".flowloop/tasks/ekspres.md", agent: new FakeAgent(good), log: silentLogger(), noFetch: true, jira: { fetchFn, email: "a", token: "t" } });
   assert.equal(s.status, "success");
@@ -616,7 +616,7 @@ test("ilgili repo: iki repoda değişiklik, her biri ayrı branch ve commit; Jir
     },
     committer: (req, n) => {
       assert.match(req.prompt, /commit-msg-backend\.txt/);
-      fs.writeFileSync(path.join(req.runRoot, "commit-msg-backend.txt"), "feat(api): limit 20\n\nKG-42 için");
+      fs.writeFileSync(path.join(req.runRoot, "commit-msg-backend.txt"), "feat(api): limit 20\n\nPROJ-42 için");
       good.committer!(req, n);
     },
   });
@@ -982,11 +982,11 @@ test("developer kural seti system prompt'a gider; görev (Jira anahtarı + metin
   assert.ok(!/Ponytail|<!--/.test(dev.ruleset!), "atıf yorumu ajana gönderilmez");
   const sys = systemAppend(dev);
   assert.ok(sys.indexOf("You are the developer role") < sys.indexOf(dev.persona), "önce kural seti, sonra persona");
-  assert.match(dev.prompt, /^# Görev KG-42\n\n# Görev: Ekspres teslimat[\s\S]*ekspres \+50 TL[\s\S]*# Bu çalıştırmada senden istenen[\s\S]*Plan: `/);
+  assert.match(dev.prompt, /^# Görev PROJ-42\n\n# Görev: Ekspres teslimat[\s\S]*ekspres \+50 TL[\s\S]*# Bu çalıştırmada senden istenen[\s\S]*Plan: `/);
   assert.match(dev.prompt, /## Handoff/, "son mesaj biçimi hatırlatılır");
   const an = seen.find((r) => r.role === "analist")!;
   assert.equal(an.ruleset, "", "kural seti olmayan rol için system prompt'a ek yapılmaz");
-  assert.match(an.prompt, /^# Görev KG-42/);
+  assert.match(an.prompt, /^# Görev PROJ-42/);
 });
 
 test("projede .flowloop/rulesets/<rol>.md varsa yerleşik kural seti yerine o kullanılır", async () => {
@@ -1070,12 +1070,12 @@ test("açık sorular: questions: jira → sorular Jira'ya yazılır ve durur; as
     posts.push({ url, body: JSON.parse(init.body).body });
     return { ok: true, status: 201, json: async () => ({ id: String(posts.length) }), text: async () => "" };
   };
-  const jiraCfg = 'jira: { baseUrl: "https://kg.atlassian.net", comment: true }';
+  const jiraCfg = 'jira: { baseUrl: "https://example.atlassian.net", comment: true }';
   const r1 = makeRepo(`${jiraCfg}\nquestions: jira`);
   const a1 = new FakeAgent({ ...good, analist: questionAnalist });
   await assert.rejects(
     runTask({ root: r1, taskFile: ".flowloop/tasks/ekspres.md", agent: a1, log: silentLogger(), noFetch: true, jira: { fetchFn, email: "a", token: "t" } }),
-    (e: Error) => /Jira'ya yazıldı, cevap bekleniyor: https:\/\/kg\.atlassian\.net\/browse\/KG-42\?focusedCommentId=1[\s\S]*flowloop run KG-42 --refresh/.test(e.message),
+    (e: Error) => /Jira'ya yazıldı, cevap bekleniyor: https:\/\/example\.atlassian\.net\/browse\/PROJ-42\?focusedCommentId=1[\s\S]*flowloop run PROJ-42 --refresh/.test(e.message),
   );
   assert.equal(posts.length, 1);
   assert.match(posts[0].body, /netleşmesi gerekenler/);
@@ -1201,7 +1201,7 @@ test("karar istenir ama soracak kimse yoksa durur; resume kararı sorup develope
 test("inceleme maddeleri commit'ten önce gözden geçirilir: düzelt developer'a gider, elle/ayrı iş Jira'ya kontrol listesi olur", async () => {
   const posts: string[] = [];
   const fetchFn = async (_url: string, init: any) => (posts.push(JSON.parse(init.body).body), { ok: true, status: 201, json: async () => ({ id: "1" }), text: async () => "" });
-  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const root = makeRepo('jira: { baseUrl: "https://example.atlassian.net", comment: true }');
   const NOTES = "✅\n\n## İncelenmesi önerilenler\n- [düzelt] fiyat.js'de 50 sabiti isimlendirilmeli\n- [elle] cihazda sepet toplamını dene\n- [ayrı iş] eski yuvarlama hatası\n- [bilgi] diff küçük\n\nVERDICT: PASS";
   const asked: string[][] = [];
   let changeScreens = 0;
@@ -1293,7 +1293,7 @@ test("kontrol araçları: developer run_tests ile flowloop'un kontrolünü çal�
 test("Jira'ya giden yorumda gizli bilgi maskelenir", async () => {
   const bodies: string[] = [];
   const root = makeRepo("jira:\n  baseUrl: https://x.atlassian.net\n");
-  fs.writeFileSync(path.join(root, ".flowloop/tasks/ekspres.md"), "# KG-42 ekspres\nKaynak: https://x.atlassian.net/browse/KG-42\n\nAK-1: ekspres +50\n");
+  fs.writeFileSync(path.join(root, ".flowloop/tasks/ekspres.md"), "# PROJ-42 ekspres\nKaynak: https://x.atlassian.net/browse/PROJ-42\n\nAK-1: ekspres +50\n");
   const agent = new FakeAgent({
     ...good,
     committer: (req, n) => {
@@ -1352,7 +1352,7 @@ test("iş kırılımı: görevler sırayla, her biri kendi incelemesiyle; her g�
   assert.equal(s!.breakdown!.points, 5);
   const commits = gitOk(["log", "--reverse", "--format=%s%n%b---", `main..${s!.branch}`], root).split("---").map((x) => x.trim()).filter(Boolean);
   assert.equal(commits.length, 2);
-  assert.match(commits[0], /^feat\(fiyat\): ekspres fiyat farkı\nAK-1\n\nGörev: T1\/2 · Puan: 2\n\nJira: KG-42/);
+  assert.match(commits[0], /^feat\(fiyat\): ekspres fiyat farkı\nAK-1\n\nGörev: T1\/2 · Puan: 2\n\nJira: PROJ-42/);
   assert.match(commits[1], /^feat\(fiyat\): kargo sınıfı\nAK-2\n\nGörev: T2\/2 · Puan: 3/);
   const filesOf = (ref: string) => gitOk(["diff-tree", "--no-commit-id", "--name-only", "-r", ref], root).split("\n").sort();
   assert.deepEqual(filesOf(`${s!.branch}~1`), ["src/fiyat.js", "test/ekspres.test.js"]);
@@ -1458,7 +1458,7 @@ test("iş kırılımı: ikinci görevde yarım kalan iş sürdürülünce onayla
 });
 
 test("iş kırılımı: onayda istenen değişiklik ayrı commit olur; Jira yorumunda kırılım tablosu", async () => {
-  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const root = makeRepo('jira: { baseUrl: "https://example.atlassian.net", comment: true }');
   let posted = "";
   const fetchFn = async (_u: string, init: any) => {
     posted = JSON.parse(init.body).body;
@@ -1569,7 +1569,7 @@ test("kod değişikliği gerekmeyen iş: developer çalışmaz, başarıyla bite
     posted = JSON.parse(init.body).body;
     return { ok: true, status: 201, json: async () => ({ id: "9" }), text: async () => "" };
   };
-  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const root = makeRepo('jira: { baseUrl: "https://example.atlassian.net", comment: true }');
   const agent = new FakeAgent({
     ...good,
     analist: (req) => void fs.writeFileSync(planFile(req), "# Plan\n## Kabul kriterleri\n- AK-1: metin değişir\n  Varsayım: eşleşme değerle\n\n## Kod değişikliği\nGerekmiyor: sadece veritabanı güncellenecek.\n- Yorumdaki SQL'i UAT'de çalıştır\n- Production'da çalıştır\n\n## Açık sorular\nYok\n"),
@@ -1601,7 +1601,7 @@ const redDev: Script = (req, n) => {
 test("testler kırmızı kalırsa iş durmaz: developer bir kez dener, sonra reviewer'a ve kullanıcı onayına uyarıyla gider", async () => {
   let posted = "";
   const fetchFn = async (_u: string, init: any) => ((posted = JSON.parse(init.body).body), { ok: true, status: 201, json: async () => ({ id: "9" }), text: async () => "" });
-  const root = makeRepo('jira: { baseUrl: "https://kg.atlassian.net", comment: true }');
+  const root = makeRepo('jira: { baseUrl: "https://example.atlassian.net", comment: true }');
   const agent = new FakeAgent({ ...good, developer: redDev });
   let info: ChangeReviewInfo | undefined;
   const s = await runTask({
@@ -1695,7 +1695,7 @@ test("kod gerektirmeyen işin script'i devir paketinde dosya olarak bulunur", as
 
 const sqlPlan = (sql: string) => `# Plan\n\n## Kod değişikliği\nGerekmiyor: veri.\n- UAT'de çalıştır\n\n\`\`\`sql\n${sql}\n\`\`\`\n`;
 const noCodeRun = async (o: { decisions?: ChangeDecision[]; cfg?: string; analist?: Script; prep?: (root: string) => void }) => {
-  const root = makeRepo(`push: true\njira: { baseUrl: "https://kg.atlassian.net", comment: true }\n${o.cfg ?? ""}`);
+  const root = makeRepo(`push: true\njira: { baseUrl: "https://example.atlassian.net", comment: true }\n${o.cfg ?? ""}`);
   // örnek repo sadece src ve test'e izin verir
   if (!o.cfg?.includes("DAR")) fs.writeFileSync(path.join(root, ".flowloop/flowloop.yaml"), fs.readFileSync(path.join(root, ".flowloop/flowloop.yaml"), "utf8").replace('edit: ["src/**", "test/**"]', 'edit: ["**"]'));
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-origin-"));
@@ -1718,7 +1718,7 @@ const noCodeRun = async (o: { decisions?: ChangeDecision[]; cfg?: string; analis
 
 test("kod gerektirmeyen işin script'i onayla repoya girer: branch, tek commit, push; Jira'da yolu yazar", async () => {
   const { bare, s, agent, infos, diffs, posted } = await noCodeRun({ decisions: [{ action: "approve" }] });
-  const f = "db/scripts/KG-42_ekspres-teslimat.sql";
+  const f = "db/scripts/PROJ-42_ekspres-teslimat.sql";
   assert.equal(s.status, "success");
   assert.deepEqual(agent.calls.map((c) => c.role), ["analist"]);
   assert.deepEqual(s.noCode!.files, [f]);
@@ -1728,7 +1728,7 @@ test("kod gerektirmeyen işin script'i onayla repoya girer: branch, tek commit, 
   assert.equal(gitOk(["show", `${s.branch}:${f}`], bare), "UPDATE x SET a = 1;");
   assert.equal(gitOk(["diff", "--name-only", "main", s.branch!], bare), f);
   assert.equal(s.commits.length, 1);
-  assert.match(posted, /db\/scripts\/KG-42_ekspres-teslimat\.sql/);
+  assert.match(posted, /db\/scripts\/PROJ-42_ekspres-teslimat\.sql/);
   assert.match(posted, /UAT'de çalıştır/);
   assert.doesNotMatch(posted, /branch, commit ve PR yok/);
   assert.match(fs.readFileSync(s.handoff!, "utf8"), /Repodaki yeri/);

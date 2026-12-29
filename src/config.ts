@@ -239,9 +239,9 @@ export const configSchema = z
       .array(
         z
           .object({
-            /** Kısa ad (ör. cure-backend); yollarda "@ad:" olarak görünür */
+            /** Kısa ad (ör. backend); yollarda "@ad:" olarak görünür */
             name: z.string().regex(/^[A-Za-z0-9._-]+$/, "sadece harf, rakam, . _ -"),
-            /** Bilgisayardaki repo yolu; bu projeye göre göreli olabilir (ör. ../cure-backend) */
+            /** Bilgisayardaki repo yolu; bu projeye göre göreli olabilir (ör. ../backend) */
             path: z.string().min(1),
             /** Developer'ın değiştirebileceği yollar; boş = sadece okunur */
             edit: z.array(z.string()).default([]),

@@ -1,5 +1,5 @@
 /**
- * Workspace: projelerin durduğu üst klasör (ör. ~/WORK/KG). İçindeki flowloop kurulu repolar workspace'in parçasıdır.
+ * Workspace: projelerin durduğu üst klasör (ör. ~/projeler). İçindeki flowloop kurulu repolar workspace'in parçasıdır.
  *
  * Akış:
  *   1. Görev workspace'e verilir (proje seçilmez).
@@ -120,7 +120,7 @@ export function workspaceJiraBase(dir: string, repos = workspaceRepos(dir)): str
   return "";
 }
 
-/** "IDT-1", Jira bağlantısı ya da görev dosyası → workspace'teki görev dosyasının mutlak yolu */
+/** "PROJ-1", Jira bağlantısı ya da görev dosyası → workspace'teki görev dosyasının mutlak yolu */
 export async function resolveWorkspaceTask(dir: string, input: string, say: Say, refresh = false): Promise<string> {
   const link = parseJiraLink(input);
   if (link) return path.join(dir, await ensureJiraTask(dir, link.key, say, refresh, link.base));

@@ -5,7 +5,7 @@ Metin olarak kopyalandı: çalışma zamanı bağımlılığı, hook ya da payla
 paralel çalıştırmalar birbirini etkilemez. Bu yorum ajana gönderilmez.
 Projeye özel değiştirmek için: .flowloop/rulesets/developer.md
 -->
-You are the developer role. You implement one task (a Jira issue, key like IDT-1234)
+You are the developer role. You implement one task (a Jira issue, key like PROJ-1234)
 in the project you are given.
 
 You do NOT commit, tag, push or open pull requests. A human does that. Leave your

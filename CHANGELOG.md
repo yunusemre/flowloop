@@ -16,7 +16,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - Eklenti 0.4.0: komut adları, durum çubuğu ve bildirimler VS Code / Cursor'un dilinde.
 
 ### Değişti
-- Arayüzdeki örnek metinler genelleştirildi (ör. `PROJ-123`).
+- Arayüzde, belgelerde ve testlerde örnekler genelleştirildi (ör. `PROJ-123`, `~/projeler`); bir test bunu korur.
 
 ## 1.20.0 — 2026-12-24
 
@@ -45,7 +45,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 
 ### Yeni
 - **Workspace: proje seçmeden görev.** Projelerin durduğu üst klasör workspace olur; görev ona verilir. Analist workspace'teki bütün repoları sadece okuyarak plan yazar ve "Repo kapsamı"nda hangi repoların değişeceğini seçer. Plan onaylanınca kapsamın ilk reposu ana repo olur, diğer yazılabilir repolar ilgili repo olarak eklenir; geliştirme, kontroller, inceleme ve commit her reponun kendi `flowloop.yaml`'ıyla yürür. Salt okunur repolarda branch açılmaz.
-  - Terminal: workspace klasöründe `flowloop run IDT-123`. Arayüz: üst klasör eklenince workspace olarak da eklenir ("Birlikte" seçimi gerekmez). Eklenti (0.2.0): açık klasör workspace ise onu seçer.
+  - Terminal: workspace klasöründe `flowloop run PROJ-123`. Arayüz: üst klasör eklenince workspace olarak da eklenir ("Birlikte" seçimi gerekmez). Eklenti (0.2.0): açık klasör workspace ise onu seçer.
   - Workspace kaydı `<workspace>/.flowloop/` altında (görevler, planlar, kapsam); isteğe bağlı `workspace.yaml` (analiz bütçesi, sorular, Jira, model). Repoların gizli dosya kuralları workspace analizinde de geçerli.
   - Plan onaylanınca değişecek repolar meşgul sayılır; sohbet ve "Kaldığı yerden devam et" ana repodaki çalıştırmayı kullanır; Soru modu bütün repoları okur.
   - Eklenti 0.3.0: soldaki etkinlik çubuğunda **flowloop** ikonu; tıklayınca panel açılır, yan görünümde süren ve cevabını bekleyen işler.
@@ -146,7 +146,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
   - `linkDirs` Windows'ta junction ile bağlanır (yönetici izni gerekmez).
   - Ajanların Git Bash biçimindeki yolları (`/c/Users/...`) yetki kontrolünde doğru tanınır.
   - Tarayıcı açma ve panoya kopyalama (`flowloop setup`) Windows komutlarıyla yapılır.
-  - Windows'ta çalışma klasörü adı kısa tutulur (`idt-22685-20261015-104427`, başlık özeti yok): .NET restore/derleme 260 karakterlik yol sınırına takılmasın.
+  - Windows'ta çalışma klasörü adı kısa tutulur (`proj-1234-20261015-104427`, başlık özeti yok): .NET restore/derleme 260 karakterlik yol sınırına takılmasın.
   - PowerShell'de betik çalıştırma kapalıysa (`running scripts is disabled`) kurulum npm'in `flowloop.ps1` kısayolunu kaldırır; `flowloop` komutu `.cmd` kısayoluyla çalışır.
 - **Süre ölçümü.** Her adımın süresi (ajanlar, kontroller, mutasyon testleri, hazırlık, teslim, senin cevabın) `run.json`'a ve geçmişe yazılır; çalıştırma sonunda özet ve en uzun adımlar gösterilir. `flowloop stats` süre dağılımını ve ortalamada en uzun adımları gösterir.
 - **İnceleme maddeleri: sadece karar gerektirenler sorulur.** `[elle]`, `[ayrı iş]`, `[bilgi]` ve önceden var olan sorunlar sorulmadan önerilen yere yazılır ve liste olarak gösterilir (`h` ile hepsi tek tek sorulur). Her soruda seçeneklerin ne yaptığı yazıyor; `?` tuşların açıklamasını gösterir.
@@ -237,7 +237,7 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 
 ### Yeni
 - **Açık sorular:** analist belirsizlikleri "Varsayım" (koddan ya da makul biçimde çözülebilen) ve "Açık soru" (ürün kararı gerektiren) olarak ayırır. Planda `## Açık sorular` varsa flowloop geliştirmeye geçmeden durur: cevapla (analist planı günceller, cevaplar developer ve reviewer'a da gider), varsayılanlarla devam et, soruları Jira'ya yorum olarak yaz ve dur ya da durdur. Etkileşimsiz çalıştırmalar için `questions: ask | jira | assume` ayarı ve `--questions` bayrağı. Sorular ve cevaplar `run.json` ve `run/answers.md`'de; `flowloop stats` da gösterir.
-- **Birbirine bağlı görevler (toplu çalışma):** `flowloop run IDT-1 IDT-2 …` ya da `flowloop run --epic IDT-100`. Analist önce bütün görevleri birlikte okuyup toplu plan yazar: sıra, bağımlılıklar, görev notları, ortak riskler ve bütün açık sorular tek listede (sorular bir kez sorulur; Jira'ya yazılırsa her soru kendi kaydına gider). Sonra görevler planlanan sırayla, aynı branch'te yürütülür: her görev öncekinin commit'lerinin üzerinden başlar, toplu planı, cevapları ve tamamlanan görevlerin özetlerini görür; her birinin kendi commit'leri ve Jira yorumu olur, tek PR açılır. Bir görev durursa aynı komut toplu planı tekrarlamadan ve tamamlananları atlayarak devam eder; yarım denemenin commit'leri `flowloop-arsiv/...` branch'ine alınır. Seçenekler: `--branch`, `--approve-each-plan`, `--restart`. Epic'in alt işleri Jira'daki sırasıyla, bitmemişler alınır.
+- **Birbirine bağlı görevler (toplu çalışma):** `flowloop run PROJ-1 PROJ-2 …` ya da `flowloop run --epic PROJ-100`. Analist önce bütün görevleri birlikte okuyup toplu plan yazar: sıra, bağımlılıklar, görev notları, ortak riskler ve bütün açık sorular tek listede (sorular bir kez sorulur; Jira'ya yazılırsa her soru kendi kaydına gider). Sonra görevler planlanan sırayla, aynı branch'te yürütülür: her görev öncekinin commit'lerinin üzerinden başlar, toplu planı, cevapları ve tamamlanan görevlerin özetlerini görür; her birinin kendi commit'leri ve Jira yorumu olur, tek PR açılır. Bir görev durursa aynı komut toplu planı tekrarlamadan ve tamamlananları atlayarak devam eder; yarım denemenin commit'leri `flowloop-arsiv/...` branch'ine alınır. Seçenekler: `--branch`, `--approve-each-plan`, `--restart`. Epic'in alt işleri Jira'daki sırasıyla, bitmemişler alınır.
 - **İncelenmesi önerilenler:** reviewer PASS verse bile insanın bakması gereken noktaları ayrı bir bölüme yazar. Bunlar, developer'ın Handoff'undaki riskler ve doğrulayamadıkları, plandaki varsayımlar ve projede önceden var olan sorunlarla birlikte commit onay ekranında, bitiş özetinde ve Jira yorumunda listelenir.
 
 ### Değişen

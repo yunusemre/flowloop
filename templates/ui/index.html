@@ -431,7 +431,7 @@
       "Modeller kaydedildi; bir sonraki işte geçerli olur.": "Models saved; they apply from the next task.",
       "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir.": "Describe what you want done in your own words, or enter a Jira key.",
       "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: PROJ-1 PROJ-2": "Describe what you want done in your own words, or enter a Jira key. For related tasks, separate them with spaces: PROJ-1 PROJ-2",
-      "Ne yapılsın? \"OrderService'te indirimi kargo ücretine de uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)": "What should be done? \"Apply the discount to the shipping fee in OrderService too\" or Jira: PROJ-123 (several: PROJ-1 PROJ-2)",
+      "Ne yapılsın? \"OrderService'te indirimi sepet toplamına da uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)": "What should be done? \"Apply the discount to the cart total in OrderService too\" or Jira: PROJ-123 (several: PROJ-1 PROJ-2)",
       "Neden önemli: ": "Why it matters: ",
       "Onayla, geliştirmeye geç": "Approve, start development",
       "Onayla: commit, push, Jira": "Approve: commit, push, Jira",
@@ -1205,7 +1205,7 @@
         ? T("PR bağlantısı ya da seçili projede numara: https://bitbucket.org/ekip/repo/pull-requests/12")
       : mode === "ask"
         ? T("Seçili projelerin kodu hakkında sor: \"indirim nerede hesaplanıyor?\" — ajan sadece okur, hiçbir şey değiştirmez")
-        : T("Ne yapılsın? \"OrderService'te indirimi kargo ücretine de uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)");
+        : T("Ne yapılsın? \"OrderService'te indirimi sepet toplamına da uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)");
     $("startBtn").textContent = f || mode === "ask" ? T("Sor") : mode === "review" ? T("İncele") : T("Başlat");
     $("startBtn").disabled = !S.selectedProject || !!busy;
     $("ctxNote").style.display = S.ctx && mode === "task" && !f ? "" : "none";

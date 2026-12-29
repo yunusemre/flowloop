@@ -30,7 +30,7 @@ export async function ensureJiraTask(root: string, key: string, say: Say, refres
   return rel;
 }
 
-/** "IDT-1", Jira bağlantısı ya da görev dosyası yolu → görev dosyası (repo-göreli) */
+/** "PROJ-1", Jira bağlantısı ya da görev dosyası yolu → görev dosyası (repo-göreli) */
 export async function resolveTaskInput(root: string, input: string, say: Say, refresh = false): Promise<string> {
   const link = parseJiraLink(input);
   if (link) return ensureJiraTask(root, link.key, say, refresh, link.base);

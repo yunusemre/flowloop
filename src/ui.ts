@@ -207,7 +207,7 @@ export function projectRuns(root: string): { id: string; status: string; jiraKey
   return out.sort((a, b) => (b.startedAt ?? b.id).localeCompare(a.startedAt ?? a.id));
 }
 
-/** Görev dosyasının başlığı: "IDT-22685 · GSM Format Validasyonu" (Jira anahtarı varsa önde) */
+/** Görev dosyasının başlığı: "PROJ-1234 · Telefon numarası doğrulama" (Jira anahtarı varsa önde) */
 export function taskTitle(root: string, rel: string): string | undefined {
   try {
     const text = readText(path.resolve(root, rel));
@@ -540,7 +540,7 @@ export class Session {
   editRoots: string[] = [];
   companions: { name: string; edit: boolean }[] = [];
 
-  /** Başlık değişti (ör. görev dosyası çekilince "IDT-1 · başlık") */
+  /** Başlık değişti (ör. görev dosyası çekilince "PROJ-1 · başlık") */
   rename(title: string): void {
     this.title = title;
     this.emit({ type: "session", session: this.id, data: { id: this.id, project: this.project.name, title, status: this.status } });
@@ -1081,7 +1081,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       const b = await readBody(req);
       const p = projectByName(b.project);
       const text = str(b.task, 20000).trim();
-      if (!text) throw new FlowloopError("Görev yaz: Jira anahtarı (IDT-123), Jira bağlantısı, görev dosyası ya da ne yapılmasını istediğini.");
+      if (!text) throw new FlowloopError("Görev yaz: Jira anahtarı (PROJ-123), Jira bağlantısı, görev dosyası ya da ne yapılmasını istediğini.");
       // sadece anahtar/bağlantı/dosya yolu yazıldıysa onlar; değilse yazılan metin serbest istek olarak görev dosyası olur
       let inputs = text.split(/[\s,]+/).filter(Boolean);
       if (!inputs.every(isTaskRef)) inputs = [writeRequestTask(p.root, text, str(b.context, 20000))];

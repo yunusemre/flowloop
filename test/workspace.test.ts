@@ -12,7 +12,7 @@ import { addProjectsFrom, readProjects, workspaceRunList } from "../src/ui.js";
 
 /** İki repolu workspace: backend (src/**) ve mobile (app/**); KG/ altında */
 function makeWorkspace(): string {
-  const ws = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-ws-")), "KG");
+  const ws = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-ws-")), "ekip");
   const repo = (name: string, srcDir: string) => {
     const root = path.join(ws, name);
     const w = (rel: string, body: string) => {
@@ -35,7 +35,7 @@ function makeWorkspace(): string {
   repo("mobile", "app");
   fs.mkdirSync(path.join(ws, "notlar")); // git olmayan klasör: workspace reposu sayılmaz
   fs.mkdirSync(path.join(ws, ".flowloop", "tasks"), { recursive: true });
-  fs.writeFileSync(path.join(ws, ".flowloop", "tasks", "KG-7.md"), "# Görev: Teslimat notu\n\nJira: KG-7\n\n1. Backend not alanı döner, mobil gösterir\n");
+  fs.writeFileSync(path.join(ws, ".flowloop", "tasks", "PROJ-7.md"), "# Görev: Teslimat notu\n\nJira: PROJ-7\n\n1. Backend not alanı döner, mobil gösterir\n");
   return ws;
 }
 
@@ -75,7 +75,7 @@ test("workspace: klasör tanınır, repolar bulunur; analist workspace'i okur, k
     committer: (req) => commitAll(req, "feat(mobil): teslimat notu"),
   });
   let scope: string[] = [];
-  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/KG-7.md", { info() {}, ok() {}, warn() {} });
+  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/PROJ-7.md", { info() {}, ok() {}, warn() {} });
   const s = await runWorkspaceTask({ dir: ws, taskFile, agent, log: silentLogger(), noFetch: true, home: fs.mkdtempSync(path.join(os.tmpdir(), "h-")), onScope: (r) => void (scope = r.map((x) => x.name)) });
 
   const an = agent.calls[0];
@@ -114,7 +114,7 @@ test("workspace: iki repo yazılabilirse ilki ana repo, diğeri ilgili repo; iki
       fs.writeFileSync(path.join(req.runRoot, "commit-msg-mobile.txt"), "feat(mobil): not gösterimi");
     },
   });
-  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/KG-7.md", { info() {}, ok() {}, warn() {} });
+  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/PROJ-7.md", { info() {}, ok() {}, warn() {} });
   const s = await runWorkspaceTask({ dir: ws, taskFile, agent, log: silentLogger(), noFetch: true, home: fs.mkdtempSync(path.join(os.tmpdir(), "h-")) });
   assert.equal(s.status, "success");
   assert.match(s.runDir!, /work[\\/]backend[\\/]/, "ana repo backend");
@@ -125,13 +125,13 @@ test("workspace: iki repo yazılabilirse ilki ana repo, diğeri ilgili repo; iki
 test("workspace: plan hiçbir repoyu yazılabilir yapmazsa durur; arayüzde workspace olarak eklenir ve geçmişi listelenir", async () => {
   const ws = makeWorkspace();
   const agent = new FakeAgent({ analist: (req) => void fs.writeFileSync(path.join(req.runRoot, "plan.md"), PLAN("- backend: salt okunur")) });
-  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/KG-7.md", { info() {}, ok() {}, warn() {} });
+  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/PROJ-7.md", { info() {}, ok() {}, warn() {} });
   await assert.rejects(runWorkspaceTask({ dir: ws, taskFile, agent, log: silentLogger(), noFetch: true }), /hiçbir repoyu yazılabilir yapmadı/);
   assert.equal(workspaceRuns(ws)[0].status, "failed");
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "h-"));
   const r = addProjectsFrom(ws, home);
-  assert.deepEqual(r.added.map((p) => [p.name, !!p.workspace]), [["KG", true], ["backend", false], ["mobile", false]]);
+  assert.deepEqual(r.added.map((p) => [p.name, !!p.workspace]), [["ekip", true], ["backend", false], ["mobile", false]]);
   assert.equal(readProjects(home)[0].workspace, true);
   const list = workspaceRunList(ws);
   assert.equal(list.length, 1);
@@ -170,7 +170,7 @@ test("workspace: panelden proje seçmeden görev; değişecek repo meşgul sayı
     throw new Error("zaman aşımı");
   };
   try {
-    const { session } = await call("POST", "/api/run", { project: "KG", task: ".flowloop/tasks/KG-7.md", approvePlan: false });
+    const { session } = await call("POST", "/api/run", { project: "ekip", task: ".flowloop/tasks/PROJ-7.md", approvePlan: false });
     let s = await waitFor(session, (x) => x.prompt?.kind === "changes" || x.status === "failed");
     assert.equal(s.status, "waiting", JSON.stringify(s.messages.slice(-4)));
     assert.ok(s.messages.some((m: any) => /Değişecek repolar: mobile \(ana\)/.test(m.text)));
@@ -181,11 +181,11 @@ test("workspace: panelden proje seçmeden görev; değişecek repo meşgul sayı
     await call("POST", `/api/sessions/${session}/answer`, { prompt: s.prompt.id, value: { action: "approve" } });
     s = await waitFor(session, (x) => x.status === "done" || x.status === "failed");
     assert.equal(s.status, "done", JSON.stringify(s.messages.slice(-4)));
-    const runs = await call("GET", "/api/projects/KG/runs");
+    const runs = await call("GET", "/api/projects/ekip/runs");
     assert.equal(runs[0].status, "success");
-    assert.match(runs[0].jiraKey, /KG-7 \(mobile\)/);
+    assert.match(runs[0].jiraKey, /PROJ-7 \(mobile\)/);
 
-    const { session: q } = await call("POST", "/api/ask", { project: "KG", question: "Not alanı nerede?" });
+    const { session: q } = await call("POST", "/api/ask", { project: "ekip", question: "Not alanı nerede?" });
     const a = await waitFor(q, (x) => x.status === "done" || x.status === "failed");
     assert.equal(a.status, "done", JSON.stringify(a.messages.slice(-3)));
     const ask = agent.calls.at(-1)!;
@@ -201,7 +201,7 @@ test("workspace: kod değişikliği gerekmiyorsa hiçbir repoda çalışma açı
   const agent = new FakeAgent({
     analist: (req) => void fs.writeFileSync(path.join(req.runRoot, "plan.md"), PLAN("- backend: salt okunur") + "\n## Kod değişikliği\nGerekmiyor: veri işi.\n- SQL'i çalıştır\n"),
   });
-  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/KG-7.md", { info() {}, ok() {}, warn() {} });
+  const taskFile = await resolveWorkspaceTask(ws, ".flowloop/tasks/PROJ-7.md", { info() {}, ok() {}, warn() {} });
   const s = await runWorkspaceTask({ dir: ws, taskFile, agent, log: silentLogger(), noFetch: true });
   assert.equal(s.status, "success");
   assert.deepEqual(s.noCode, { reason: "veri işi.", manual: ["SQL'i çalıştır"] });

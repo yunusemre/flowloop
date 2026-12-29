@@ -64,6 +64,19 @@ test("i18n: dil sırası — seçilen dil > ?lang= > tarayıcı dili; Türkçe d
   assert.equal(lang("en", "", "tr-TR"), "en");
 });
 
-test("i18n: arayüz metinlerinde şirkete özgü örnek yok", () => {
-  assert.doesNotMatch(html, /IDT-\d|desi|ShipmentService|Desktop\/WORK/);
+test("örnekler genel: kaynakta, belgelerde ve testlerde şirkete özgü ad ya da anahtar yok", () => {
+  // bu dosya hariç (yasak listesi burada yazılı)
+  const banned = /\bIDT-\d|\bKG-\d|kg\.atlassian|\bdesi(yi)?\b|ShipmentService|ShipmentItem|Desktop\/WORK|WORK\/KG|cure-backend/i;
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(ts|md|html|json|sh|ps1|ya?ml)$/.test(e.name) && e.name !== "i18n.test.ts") files.push(p);
+    }
+  };
+  for (const d of ["src", "test", "templates", "vscode/src"]) walk(path.join(ROOT, d));
+  for (const f of ["README.md", "KULLANIM.md", "CHANGELOG.md", "install.sh", "install.ps1", "vscode/README.md"]) files.push(path.join(ROOT, f));
+  const hits = files.flatMap((f) => fs.readFileSync(f, "utf8").split("\n").map((l, i) => (banned.test(l) ? `${path.relative(ROOT, f)}:${i + 1}` : "")).filter(Boolean));
+  assert.deepEqual(hits, []);
 });

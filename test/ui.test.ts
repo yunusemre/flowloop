@@ -16,7 +16,7 @@ function makeRepo(): string {
   w("package.json", JSON.stringify({ name: "demo", type: "module" }));
   w("src/fiyat.js", "export function fiyat(kg) {\n  return kg <= 5 ? 90 : 140;\n}\n");
   w(".gitignore", "node_modules/\n");
-  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres teslimat\n\nJira: KG-42\n\n1. ekspres +50 TL\n");
+  w(".flowloop/tasks/ekspres.md", "# Görev: Ekspres teslimat\n\nJira: PROJ-42\n\n1. ekspres +50 TL\n");
   w(
     ".flowloop/flowloop.yaml",
     `version: 2
@@ -248,7 +248,7 @@ test("ui: çalıştırma silinir — çalışma kopyaları ve klasör gider, com
       return req.role === "reviewer" ? { ...r, text: "❌ olmadı\nVERDICT: FAIL" } : r;
     }
   }
-  fs.writeFileSync(path.join(root, ".flowloop/tasks/ikinci.md"), "# Görev: İkinci\n\nJira: KG-43\n\n1. x\n");
+  fs.writeFileSync(path.join(root, ".flowloop/tasks/ikinci.md"), "# Görev: İkinci\n\nJira: PROJ-43\n\n1. x\n");
   await assert.rejects(runTask({ root, taskFile: ".flowloop/tasks/ikinci.md", agent: new NeverPass(), log: silentLogger(), noFetch: true, home }), FlowloopError);
   const runs = projectRuns(root);
   const failed = runs.find((r) => r.status === "failed")!;
@@ -319,18 +319,18 @@ test("ui: tarayıcı kapanınca (canlı akış bağlantısı koparsa) sunucu ve 
 
 test("ui: serbest yazılan istek görev dosyası olur; anahtar/bağlantı/dosya ise olduğu gibi kullanılır", async () => {
   const { isTaskRef, writeRequestTask, taskTitle } = await import("../src/ui.js");
-  assert.ok(isTaskRef("IDT-22685"));
-  assert.ok(isTaskRef("https://x.atlassian.net/browse/IDT-1"));
+  assert.ok(isTaskRef("PROJ-1234"));
+  assert.ok(isTaskRef("https://x.atlassian.net/browse/PROJ-1"));
   assert.ok(isTaskRef(".flowloop/tasks/a.md"));
   assert.ok(!isTaskRef("düzelt"));
   const root = makeRepo();
-  const rel = writeRequestTask(root, "ShipmentService'te desiyi ÖT zorunlu gönderide de işle\nIDT-23001 ile ilgili.", "Cevap: desi ShipmentItemManager.cs:120'de", new Date("2026-10-16T10:00:00Z"));
-  assert.match(rel, /^\.flowloop\/tasks\/istek-20261016-100000-shipmentservice-te-desiyi-ot-zorunlu-g\w*\.md$/);
+  const rel = writeRequestTask(root, "OrderService'te indirimi sepet toplamına da uygula\nPROJ-23001 ile ilgili.", "Cevap: indirim DiscountCalculator.cs:120'de", new Date("2026-10-16T10:00:00Z"));
+  assert.match(rel, /^\.flowloop\/tasks\/istek-20261016-100000-orderservice-te-indirimi-sepet-toplamina\.md$/);
   const text = fs.readFileSync(path.join(root, rel), "utf8");
-  assert.match(text, /^# ShipmentService'te desiyi ÖT zorunlu gönderide de işle/);
-  assert.match(text, /İlgili Jira kayıtları: IDT-23001/);
-  assert.match(text, /## Sohbetten notlar\n\nCevap: desi/);
-  assert.equal(taskTitle(root, rel), "IDT-23001 · ShipmentService'te desiyi ÖT zorunlu gönderide de işle");
+  assert.match(text, /^# OrderService'te indirimi sepet toplamına da uygula/);
+  assert.match(text, /İlgili Jira kayıtları: PROJ-23001/);
+  assert.match(text, /## Sohbetten notlar\n\nCevap: indirim/);
+  assert.equal(taskTitle(root, rel), "PROJ-23001 · OrderService'te indirimi sepet toplamına da uygula");
 });
 
 test("ui: soru modunda ajan sadece okur; takip sorusu aynı oturumla sürer; görev sayılmaz", async () => {
@@ -420,7 +420,7 @@ test("ui: sohbetler kalıcı; yarım kalan iş yeniden başlatmadan sonra aynı 
     failDev = false;
     ui = await open();
     s = await waitFor(session, () => true);
-    assert.equal(s.title, "KG-42 · Ekspres teslimat");
+    assert.equal(s.title, "PROJ-42 · Ekspres teslimat");
     assert.ok(s.messages.length >= before);
     assert.equal(s.canResume, true);
     const analistBefore = roles.filter((r) => r === "analist").length;
