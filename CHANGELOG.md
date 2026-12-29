@@ -18,6 +18,9 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **Developer'ın düzeltemeyeceği hatada tur harcanmaz.** Bir kontrol iki turda birebir aynı çıktıyla başarısız olursa ve çıktı bu işte değişen dosyaları anmıyorsa flowloop üçüncü turu beklemeden durur; hangi kontrol, çalıştırılan komut ve çıktının sonu yazılır. Değişen dosyayı anan hatalarda (kod hatası) developer tur hakkını kullanmaya devam eder.
 - **Daha çok ortam hatası tanınır.** Docker'a ek olarak: özel paket deposuna erişilemiyor (NuGet `NU1301`/`401`, npm `E401`/`E403`) ve komut bulunamadı / aracın sürümünde yok (`command not found`, `Unrecognized command or argument`). Bunlar developer'a gönderilmez, ilk seferde durulur ve ne yapılacağı yazılır. Formatter hataları da artık bu kontrolden geçer.
 
+- **.NET'te sadece etkilenen projeler derlenir.** Tip kontrolünde `{{project:App.sln}}` yer tutucusu: değişen dosyaların projeleri ve onlara referans veren projeler bulunur, sadece bunların kökleri derlenir (base'de de aynıları). Geniş etkili bir dosya (solution, `Directory.*.props`, `global.json`, `nuget.config`) değiştiyse ya da kapsam hesaplanamazsa eskisi gibi solution derlenir. `flowloop init` yeni projelerde bunu yazar; mevcut `flowloop.yaml`'da `typecheck: "dotnet build {{project:App.sln}} --no-restore -nologo -clp:NoSummary"` olarak değiştirebilirsin.
+- **Mutasyon testlerine üst sınır.** `mutation.maxRuns` (varsayılan 8, reviewer turları dahil çalıştırma başına). Sınır dolunca test çalışmaz; reviewer kalan kriterler için mutasyon yapmaz, FAIL vermez ve bunu raporuna yazar. `0` = sınırsız.
+
 ### Değişti
 - Arayüzde, belgelerde ve testlerde örnekler genelleştirildi (ör. `PROJ-123`, `~/projeler`); bir test bunu korur.
 

@@ -1175,7 +1175,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     summary.related = related.map((x) => x.s);
   };
   const mutant = cfg.mutation.enabled
-    ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install)
+    ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install, cfg.mutation.maxRuns)
     : undefined;
 
   const budgetLeft = () => cfg.budgets.total - summary.totalCostUsd;
@@ -2185,7 +2185,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
   const checkTools = opts.backend === "cursor" || summary.backend === "cursor" ? undefined : makeCheckTools(sw, resumeChecks, changed, (l) => l.filter((f) => fs.existsSync(path.join(baseWt, f))), cfg, () => void dropBuildArtifacts(wt, baseWt, X));
   vars.checkTools = !!checkTools;
   const mutant = cfg.mutation.enabled
-    ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install)
+    ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install, cfg.mutation.maxRuns)
     : undefined;
   let focus: BreakdownState | undefined;
   const call = async (role: RoleSpec, phase: string, budget: number, extraVars: Record<string, string> = {}): Promise<AgentResult> => {

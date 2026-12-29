@@ -1012,6 +1012,7 @@ En çok değiştirilenler:
 | `model` / `roles.<rol>.model` | Bütün rollerin / tek bir rolün modeli, ör. `roles: { reviewer: { model: opus } }`. Boşsa bütün projeler için seçilen [genel ayar](#model-seçimi) |
 | `review` | Dil bazlı kod incelemesi: `auto` (döngü sonunda çalışsın), `effort`, `maxComments`, `budget`. Bkz. [Kod review](#kod-review) |
 | `mutation.enabled` | Reviewer'ın mutasyon testi (varsayılan açık). Kapatmak işi hızlandırır ama testlerin denetimini zayıflatır |
+| `mutation.maxRuns` | Çalıştırma başına en fazla mutasyon test koşusu, reviewer turları dahil (varsayılan 8; 0 = sınırsız). Sınır dolunca reviewer kalan kriterler için mutasyon yapmaz ve bunu raporuna yazar |
 | `workDir` | Çalışma kopyalarının yeri (varsayılan `~/.flowloop/work`) |
 | `related` | Bağımlı repolar: `name`, `path`, `edit` (bkz. [Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler)) |
 
@@ -1021,8 +1022,9 @@ En çok değiştirilenler:
 
 - `{{testProject}}`: komut, değişen her test dosyasının projesi (`.csproj`) için ayrı çalışır.
 - `{{testFilter}}`: o projede değişen test sınıflarına göre bir `--filter` ifadesi olur.
+- `{{project:App.sln}}` (tip kontrolünde): sadece etkilenen projeler derlenir: değişen dosyaların projeleri ve onlara (dolaylı) referans verenler; bunların kökleri ayrı ayrı derlenir. Solution, `Directory.*.props`, `global.json`, `nuget.config` gibi geniş etkili bir dosya değiştiyse, bir dosya hiçbir projeye ait değilse ya da 6'dan fazla kök varsa iki noktadan sonraki hedefle (burada `App.sln`) hepsi derlenir. `flowloop init` 1.21.0'dan itibaren bunu yazar: `dotnet build {{project:App.sln}} --no-restore -nologo -clp:NoSummary`. Eski ayar dosyasında elle değiştirebilirsin.
 - Örnek: `dotnet test {{testProject}} --no-restore --filter "{{testFilter}}"`.
-- Kökte birden fazla solution varsa komutlara hangisinin kullanılacağı yazılır (ör. `dotnet restore YnkDC.sln`).
+- Kökte birden fazla solution varsa komutlara hangisinin kullanılacağı yazılır (ör. `dotnet restore App.sln`).
 - .NET Framework (eski biçim) projeleri macOS ve Linux'ta derlenemez; bu projelerdeki testler yerelde atlanır, CI'da doğrulanmalıdır. Windows'ta MSBuild + vstest ile koşturulur.
 - **Format komutu commit hook'unun formatter'ıyla aynı olmalı.** Hook (husky, lint-staged, Husky.Net) commit sırasında dosyaları farklı biçimlendirirse commit'lenen içerik onaylanandan farklı olur ve flowloop durur. CSharpier kullanılan .NET projelerinde `flowloop init` bunu kendisi ayarlar: `dotnet csharpier format {{files:cs,csx,csproj,props,targets,xml}}`. `{{files:uzantılar}}` sadece o uzantılardaki değişen dosyaları verir. Durduysa format'ı düzeltip `flowloop resume <id>` ile devam edersin; güncel içerik kontrollerden ve reviewer'dan yeniden geçer.
 - .NET'te varsayılan format komutu `dotnet format whitespace` (sadece boşluk ve girinti). Stil düzeltmeleri dosyanın tamamını değiştirip PR'ı şişirdiği için format adımında uygulanmaz.

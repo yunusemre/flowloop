@@ -45,6 +45,7 @@ export interface MutantContext {
   linkDirs: string[];
   timeoutSec: number;
   installCmd?: string;
+  maxRuns?: number;
 }
 
 export const CURSOR_CO_AUTHOR = "Co-Authored-By: Cursor Agent <cursoragent@cursor.com>";
@@ -66,7 +67,7 @@ export class CursorAgentRunner implements AgentRunner {
       // MCP yerine kabuk komutu: run klasöründeki küçük betik, flowloop'un mutasyon kum havuzunu çağırır
       const m = req.mutant;
       const ctxFile = path.join(ctlDir, "mutant.json");
-      const ctx: MutantContext = { repoRoot: m.repoRoot, dir: m.dir, testCmd: m.testCmd(), linkDirs: m.linkDirs, timeoutSec: m.timeoutSec, installCmd: m.installCmd };
+      const ctx: MutantContext = { repoRoot: m.repoRoot, dir: m.dir, testCmd: m.testCmd(), linkDirs: m.linkDirs, timeoutSec: m.timeoutSec, installCmd: m.installCmd, maxRuns: m.maxRuns };
       fs.writeFileSync(ctxFile, JSON.stringify(ctx));
       // Windows'ta da Git Bash ile çalışır; yollar düz bölüyle yazılır
       const script = slashPath(path.join(ctlDir, "mutant"));

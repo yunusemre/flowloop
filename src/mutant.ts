@@ -22,7 +22,18 @@ export class MutantSandbox {
     readonly timeoutSec: number,
     /** Kopyada bir kez çalışan kurulum komutu (ör. dotnet restore); linkDirs ile bağlanamayan bağımlılıklar için */
     readonly installCmd = "",
+    /** Çalıştırma boyunca en fazla bu kadar mutasyon test koşusu (büyük projelerde süreyi sınırlar); 0 = sınırsız */
+    readonly maxRuns = 0,
   ) {}
+
+  /** Bu çalıştırmada şimdiye kadar yapılan mutasyon test koşusu */
+  runsSoFar(): number {
+    try {
+      return readText(mutantRunsFile(this.dir)).split("\n").filter((l) => l.trim()).length;
+    } catch {
+      return 0;
+    }
+  }
 
   private get manifest() {
     return path.join(this.dir, ".flowloop-mutant.json");
@@ -73,6 +84,12 @@ export class MutantSandbox {
 
   test(): { code: number; output: string } {
     if (!fs.existsSync(this.dir)) return { code: -1, output: "Kopya yok; önce mutant_reset çağır." };
+    if (this.maxRuns > 0 && this.runsSoFar() >= this.maxRuns) {
+      return {
+        code: -1,
+        output: `Mutasyon test sınırı doldu (bu çalıştırmada ${this.maxRuns} koşu; flowloop.yaml → mutation.maxRuns). Test ÇALIŞTIRILMADI. Kalan AK'ler için mutasyon yapma: bu yüzden FAIL verme, tabloda "sınır doldu, mutasyon yapılmadı" yaz; testleri okuyarak değerlendir.`,
+      };
+    }
     const cmd = this.testCmd();
     if (!cmd.trim()) return { code: -1, output: "Bu işin testleri bu makinede çalıştırılamıyor (ör. .NET Framework projesi, sadece Windows). Bu AK için mutasyon kontrolü yapılamadı; FAIL verme, raporda 'çalıştırılamadı' yaz." };
     const t0 = Date.now();
@@ -135,7 +152,7 @@ function mutantTools(sandbox: MutantSandbox, tool: any, text: (t: string) => unk
       ),
       tool(
         "mutant_test",
-        `Kopyada bu işin testlerini çalıştırır ve çıkış kodunu + çıktının sonunu döner. Çıkış kodu 0 değilse en az bir test kırılmıştır.`,
+        `Kopyada bu işin testlerini çalıştırır ve çıkış kodunu + çıktının sonunu döner. Çıkış kodu 0 değilse en az bir test kırılmıştır.${sandbox.maxRuns > 0 ? ` Bu çalıştırmada en fazla ${sandbox.maxRuns} koşu (şimdiye kadar ${sandbox.runsSoFar()}): en önemli AK'lerden başla.` : ""}`,
         {},
         async () => {
           const r = sandbox.test();

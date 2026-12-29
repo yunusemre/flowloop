@@ -1,6 +1,6 @@
 import type { FlowloopConfig } from "./config.js";
 import { redact } from "./redact.js";
-import { TEST_PLACEHOLDER, fillFiles, runConfigured, unrunnableTestProjects, type ExecResult } from "./git.js";
+import { TEST_PLACEHOLDER, fillFiles, fillProject, runConfigured, unrunnableTestProjects, type ExecResult } from "./git.js";
 
 /**
  * Deterministik, İŞE ODAKLI kontroller.
@@ -105,7 +105,8 @@ export function newLines(after: string[], base: string[]): string[] {
 const clip = (lines: string[], n = 40) => (lines.length > n ? [...lines.slice(0, n), `… (+${lines.length - n} satır)`] : lines).join("\n");
 
 export class ScopedChecks {
-  private typecheckBase?: string[];
+  /** base'deki tip hataları, komut başına (etkilenen projeler değiştikçe komut değişir) */
+  private typecheckBase = new Map<string, string[]>();
 
   constructor(
     private cfg: FlowloopConfig,
@@ -202,24 +203,26 @@ export class ScopedChecks {
   }
 
   typecheck(files: string[]): CheckResult {
-    const cmd = this.cfg.commands.typecheck;
-    if (!cmd) return { name: "tip", status: "skip", summary: "tip kontrolü yok" };
-    if (!this.typecheckBase) {
+    const raw = this.cfg.commands.typecheck;
+    if (!raw) return { name: "tip", status: "skip", summary: "tip kontrolü yok" };
+    // {{project:…}}: sadece etkilenen projeler derlenir; base'de de aynı komut (aynı projeler) çalışır
+    const { command: cmd, projects } = fillProject(raw, files, this.wt);
+    let base = this.typecheckBase.get(cmd);
+    if (!base) {
       const b = this.runner.run(cmd, this.baseWt);
-      this.typecheckBase = normalize(b.stdout + "\n" + b.stderr, this.roots()).filter((l) => ISSUE.test(l));
+      base = normalize(b.stdout + "\n" + b.stderr, this.roots()).filter((l) => ISSUE.test(l));
+      this.typecheckBase.set(cmd, base);
     }
     const a = this.runner.run(cmd, this.wt);
     const after = normalize(a.stdout + "\n" + a.stderr, this.roots()).filter((l) => ISSUE.test(l));
-    const fresh = newLines(after, this.typecheckBase);
     // Base'de olmayan her hata bu işle gelmiştir; değişen dosyanın kullanıldığı başka
     // dosyalarda çıkan kırılmalar da dahil (ör. bir tip imzası değiştiyse).
-    const inScope = fresh;
-    void files;
-    const baseCount = this.typecheckBase.length;
-    if (inScope.length === 0) {
-      return { name: "tip", status: "ok", summary: `yeni tip hatası yok (projede önceden var olan ${baseCount} hata kapsam dışı)` };
+    const fresh = newLines(after, base);
+    const scope = projects ? `, sadece etkilenen ${projects.length} proje derlendi` : "";
+    if (fresh.length === 0) {
+      return { name: "tip", status: "ok", summary: `yeni tip hatası yok (projede önceden var olan ${base.length} hata kapsam dışı${scope})`, command: cmd };
     }
-    return { name: "tip", status: "fail", summary: `${inScope.length} YENİ tip hatası`, details: clip(inScope), command: cmd };
+    return { name: "tip", status: "fail", summary: `${fresh.length} YENİ tip hatası${scope ? ` (${scope.slice(2)})` : ""}`, details: clip(fresh), command: cmd };
   }
 
   lint(files: string[], baseFiles: string[]): CheckResult {

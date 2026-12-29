@@ -66,7 +66,7 @@ test("i18n: dil sırası — seçilen dil > ?lang= > tarayıcı dili; Türkçe d
 
 test("örnekler genel: kaynakta, belgelerde ve testlerde şirkete özgü ad ya da anahtar yok", () => {
   // bu dosya hariç (yasak listesi burada yazılı)
-  const banned = /\bIDT-\d|\bKG-\d|kg\.atlassian|\bdesi(yi)?\b|ShipmentService|ShipmentItem|Desktop\/WORK|WORK\/KG|cure-backend/i;
+  const banned = /YnkDC|GeoCoding|Zoomer|\bIDT-\d|\bKG-\d|kg\.atlassian|\bdesi(yi)?\b|ShipmentService|ShipmentItem|Desktop\/WORK|WORK\/KG|cure-backend/i;
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

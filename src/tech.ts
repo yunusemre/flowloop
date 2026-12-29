@@ -193,7 +193,8 @@ function detectDotnet(root: string): Detected {
       install: `dotnet restore${target}`,
       // her değişen test dosyasının projesinde, sadece o test sınıfları
       testRelated: `dotnet test {{testProject}} --no-restore --filter "{{testFilter}}"`,
-      typecheck: `dotnet build${target} --no-restore -nologo -clp:NoSummary`,
+      // {{project:…}}: sadece değişen dosyaların projeleri ve onlara referans verenler derlenir; hesaplanamazsa solution
+      typecheck: `dotnet build {{project:${sln ?? ""}}} --no-restore -nologo -clp:NoSummary`,
       // CSharpier varsa boşluk/girinti onun işi; lint sadece stil kurallarına bakar
       lint: csharpier
         ? `dotnet format style${target} --verify-no-changes --no-restore --include {{files}}`
@@ -310,7 +311,7 @@ related: []
 tech: |
 ${d.tech.map((t) => `  - ${t}`).join("\n") || "  - (doldur)"}
 
-mutation: { enabled: true, testTimeoutSec: 300 }
+mutation: { enabled: true, testTimeoutSec: 300, maxRuns: 8 }   # maxRuns: çalıştırma başına en fazla mutasyon test koşusu (0 = sınırsız)
 review: { auto: true, effort: "medium", maxComments: 7, budget: 2.0 }   # döngü sonunda dil bazlı kod incelemesi; auto: false = kapalı
 budgets: { analist: 2.0, gelistir: 6.0, commit: 1.0, total: 15.0 }   # USD
 maxIterations: 3

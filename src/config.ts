@@ -259,9 +259,11 @@ export const configSchema = z
       .object({
         enabled: z.boolean().default(true),
         testTimeoutSec: z.number().int().positive().default(300),
+        /** Çalıştırma boyunca en fazla mutasyon test koşusu (reviewer turları dahil); 0 = sınırsız */
+        maxRuns: z.number().int().min(0).default(8),
       })
       .strict()
-      .default({ enabled: true, testTimeoutSec: 300 }),
+      .default({ enabled: true, testTimeoutSec: 300, maxRuns: 8 }),
     /**
      * Ajana dönen çıktılarda ve Jira'ya yazılanlarda gizli bilgiler (parola, token, anahtar) her zaman maskelenir.
      * personal: true → e-posta adresleri ve cep telefonları da (test verisi değil gerçek veri geçiyorsa).

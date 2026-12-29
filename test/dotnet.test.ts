@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fillFiles, unrunnableTestProjects } from "../src/git.js";
+import { fillFiles, gitOk, unrunnableTestProjects } from "../src/git.js";
 import { pickSolution } from "../src/tech.js";
 
 function repo(files: Record<string, string>): string {
@@ -167,4 +167,76 @@ test("test filtresi .csproj ve veri dosyalarından üretilmez; sadece .csproj de
   const cmd = 'dotnet test {{testProject}} --filter "{{testFilter}}"';
   assert.equal(fillFiles(cmd, ["Test/App.Tests/App.Tests.csproj", "Test/App.Tests/PriceTests.cs", "Test/App.Tests/data.sql"], root), `dotnet test 'Test/App.Tests/App.Tests.csproj' --filter "FullyQualifiedName~PriceTests"`);
   assert.equal(fillFiles(cmd, ["Test/App.Tests/App.Tests.csproj"], root), `dotnet test 'Test/App.Tests/App.Tests.csproj' --filter "FullyQualifiedName~App.Tests"`);
+});
+
+test("etkilenen projeler: değişen dosyanın projesi + ona referans verenlerin kökleri; geniş etkili dosyada hepsi", async () => {
+  const { affectedDotnetProjects, fillProject } = await import("../src/git.js");
+  const ref = (...r: string[]) => `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>${r.map((x) => `<ProjectReference Include="${x}" />`).join("")}</ItemGroup></Project>`;
+  const root = repo({
+    "App.sln": '"src\\Core\\Core.csproj"\n"src\\Api\\Api.csproj"\n"src\\Worker\\Worker.csproj"\n"test\\Api.Tests\\Api.Tests.csproj"\n"src\\Tools\\Tools.csproj"',
+    "src/Core/Core.csproj": SDK,
+    "src/Core/Price.cs": "",
+    "src/Api/Api.csproj": ref("..\\Core\\Core.csproj"),
+    "src/Api/OrderController.cs": "",
+    "src/Worker/Worker.csproj": ref("../Core/Core.csproj"),
+    "test/Api.Tests/Api.Tests.csproj": ref("..\\..\\src\\Api\\Api.csproj"),
+    "src/Tools/Tools.csproj": SDK,
+    "src/Tools/Tool.cs": "",
+    "src/Legacy/Legacy.csproj": CLASSIC,
+    "src/Legacy/Old.cs": "",
+    "README.md": "",
+  });
+  // Core değişti: Api, Worker ve Api.Tests etkilenir; kökler Api.Tests (Api ve Core'u da derler) ve Worker
+  assert.deepEqual(affectedDotnetProjects(["src/Core/Price.cs"], root), ["src/Worker/Worker.csproj", "test/Api.Tests/Api.Tests.csproj"]);
+  // Tools'a kimse referans vermiyor: sadece o; belge değişikliği kapsamı genişletmez
+  assert.deepEqual(affectedDotnetProjects(["src/Tools/Tool.cs", "README.md"], root), ["src/Tools/Tools.csproj"]);
+  // geniş etkili dosya ya da projesiz kaynak: hesaplanmaz
+  assert.equal(affectedDotnetProjects(["src/Tools/Tool.cs", "Directory.Build.props"], root), undefined);
+  assert.equal(affectedDotnetProjects(["App.sln"], root), undefined);
+  assert.equal(affectedDotnetProjects(["Loose.cs"], root), undefined);
+  assert.equal(affectedDotnetProjects(["src/Core/Price.cs"], root, { max: 1 }), undefined, "çok kök: hepsi derlenir");
+  // solution verilirse dışındaki proje (ör. .NET Framework) derlenmez
+  assert.equal(affectedDotnetProjects(["src/Legacy/Old.cs"], root, { solution: "App.sln" }), undefined);
+
+  const cmd = "dotnet build {{project:App.sln}} --no-restore";
+  assert.deepEqual(fillProject(cmd, ["src/Tools/Tool.cs"], root, "darwin"), { command: "dotnet build 'src/Tools/Tools.csproj' --no-restore", projects: ["src/Tools/Tools.csproj"] });
+  assert.equal(fillProject(cmd, ["src/Core/Price.cs"], root, "darwin").command, "dotnet build 'src/Worker/Worker.csproj' --no-restore ; dotnet build 'test/Api.Tests/Api.Tests.csproj' --no-restore");
+  assert.deepEqual(fillProject(cmd, ["Directory.Build.props"], root, "darwin"), { command: "dotnet build App.sln --no-restore" });
+  assert.deepEqual(fillProject("dotnet build {{project:}} -nologo", ["x.props"], root, "darwin"), { command: "dotnet build -nologo" });
+  assert.deepEqual(fillProject("npx tsc --noEmit", ["a.ts"], root), { command: "npx tsc --noEmit" });
+});
+
+test("tip kontrolü etkilenen projelerle: base'de aynı projeler derlenir, özet kaç proje derlendiğini yazar", async () => {
+  const { ScopedChecks } = await import("../src/checks.js");
+  const root = repo({ "App.sln": '"A\\A.csproj"\n"B\\B.csproj"', "A/A.csproj": SDK, "A/X.cs": "", "B/B.csproj": SDK });
+  const seen: string[] = [];
+  const runner = { run: (c: string, cwd: string) => (seen.push(`${cwd === root ? "wt" : "base"}: ${c}`), { code: 0, stdout: "", stderr: "" }) };
+  const c = new ScopedChecks({ commands: { typecheck: "dotnet build {{project:App.sln}} -nologo" } } as any, root, "/base", runner);
+  const r = c.typecheck(["A/X.cs"]);
+  assert.equal(r.status, "ok");
+  assert.match(r.summary, /sadece etkilenen 1 proje derlendi/);
+  assert.deepEqual(seen, ["base: dotnet build 'A/A.csproj' -nologo", "wt: dotnet build 'A/A.csproj' -nologo"]);
+  c.typecheck(["A/X.cs"]);
+  assert.equal(seen.filter((s) => s.startsWith("base")).length, 1, "aynı komutta base bir kez derlenir");
+  c.typecheck(["App.sln"]);
+  assert.deepEqual(seen.slice(-2), ["base: dotnet build App.sln -nologo", "wt: dotnet build App.sln -nologo"]);
+});
+
+test("mutasyon test sınırı: çalıştırma başına en fazla maxRuns koşu; sınır dolunca test çalışmaz, reviewer'a ne yapacağı söylenir", async () => {
+  const { MutantSandbox, mutantRunsFile } = await import("../src/mutant.js");
+  const src = repo({ "a.txt": "x" });
+  gitOk(["init", "-q"], src);
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-mut-")), "mutant");
+  const sb = new MutantSandbox(src, dir, () => "true", [], 30, "", 2);
+  sb.reset();
+  assert.equal(sb.test().code, 0);
+  assert.equal(sb.test().code, 0);
+  assert.equal(sb.runsSoFar(), 2);
+  const third = sb.test();
+  assert.equal(third.code, -1);
+  assert.match(third.output, /Mutasyon test sınırı doldu \(bu çalıştırmada 2 koşu; flowloop\.yaml → mutation\.maxRuns\)[\s\S]*FAIL verme/);
+  assert.equal(fs.readFileSync(mutantRunsFile(dir), "utf8").trim().split("\n").length, 2, "sınırdan sonra koşu kaydedilmez");
+  // 0 = sınırsız
+  const free = new MutantSandbox(src, dir, () => "true", [], 30, "", 0);
+  assert.equal(free.test().code, 0);
 });
