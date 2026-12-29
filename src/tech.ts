@@ -38,9 +38,11 @@ function detectNode(root: string, pkg: Record<string, any>): Detected {
   const tech: string[] = [];
   const notes: string[] = [];
   const rn = has("react-native");
-  const stack = rn ? "react-native" : has("next") ? "nextjs" : has("react") ? "react" : "node";
+  const angular = has("@angular/core");
+  const stack = rn ? "react-native" : angular ? "angular" : has("next") ? "nextjs" : has("react") ? "react" : "node";
 
   if (rn) tech.push(`React Native ${ver(deps["react-native"])}${has("expo") ? ` · Expo SDK ${ver(deps.expo).split(".")[0]}` : ""}`);
+  else if (angular) tech.push(`Angular ${ver(deps["@angular/core"])}${file("angular.json") ? " (angular.json)" : ""}`);
   else if (has("next")) tech.push(`Next.js ${ver(deps.next)}`);
   else if (has("react")) tech.push(`React ${ver(deps.react)}`);
   if (has("@nestjs/core")) tech.push(`NestJS ${ver(deps["@nestjs/core"])}`);
@@ -57,6 +59,11 @@ function detectNode(root: string, pkg: Record<string, any>): Detected {
   } else if (has("vitest")) {
     tech.push(`Test: Vitest ${ver(deps.vitest)}`);
     testRelated = "npx vitest related {{files}} --run --passWithNoTests";
+  } else if (angular && (has("karma") || has("jasmine-core"))) {
+    // Karma: sadece değişen spec dosyaları, tek seferlik ve tarayıcısız (Chrome gerekir)
+    tech.push(`Test: Karma ${ver(deps.karma)} · Jasmine ${ver(deps["jasmine-core"])}`);
+    testRelated = "npx ng test --watch=false --browsers=ChromeHeadless {{testFiles:--include}}";
+    notes.push("Angular testleri Karma ile çalışır: makinede Chrome kurulu olmalı (ChromeHeadless).");
   } else if (has("mocha")) {
     tech.push(`Test: Mocha ${ver(deps.mocha)}`);
     testRelated = "npx mocha {{testFiles}}";
@@ -77,10 +84,20 @@ function detectNode(root: string, pkg: Record<string, any>): Detected {
     ["react-native-reanimated", "Animasyon: Reanimated"],
     ["axios", "HTTP: axios"],
     ["zod", "Doğrulama: zod"],
+    ["rxjs", "Reaktif: RxJS"],
+    ["@ngrx/store", "State: NgRx"],
+    ["@ngrx/signals", "State: NgRx Signals"],
+    ["@angular/material", "UI: Angular Material"],
+    ["primeng", "UI: PrimeNG"],
+    ["@angular/ssr", "SSR: Angular SSR"],
   ];
   for (const [d, label] of notable) if (has(d)) tech.push(`${label} ${ver(deps[d])}`);
 
-  const typecheck = has("typescript") && file("tsconfig.json") ? "npx tsc --noEmit -p ." : "";
+  // Angular'da kök tsconfig.json sadece referans verir; uygulama ve testler kendi tsconfig'leriyle denetlenir
+  const ngConfigs = ["tsconfig.app.json", "tsconfig.spec.json"].filter(file);
+  const typecheck = angular && ngConfigs.length
+    ? ngConfigs.map((c) => `npx tsc --noEmit -p ${c}`).join(" ; ")
+    : has("typescript") && file("tsconfig.json") ? "npx tsc --noEmit -p ." : "";
   const lint = has("eslint") ? "npx eslint --quiet {{files}}" : "";
   if (has("eslint")) tech.push(`Lint: ESLint ${ver(deps.eslint)}`);
   const format = has("prettier") ? "npx prettier --write {{files}}" : "";
@@ -210,6 +227,75 @@ function detectDotnet(root: string): Detected {
   };
 }
 
+/** pom.xml ya da build.gradle(.kts) içinden bir değer */
+const pick = (text: string, re: RegExp) => re.exec(text)?.[1]?.trim() ?? "";
+
+function detectJava(root: string): Detected {
+  const file = (f: string) => fs.existsSync(path.join(root, f));
+  const read = (f: string) => (file(f) ? readText(path.join(root, f)) : "");
+  const maven = file("pom.xml");
+  const tech: string[] = [];
+  const notes: string[] = [];
+  // bütün modüllerin derleme dosyaları (kütüphane ve test çerçevesi için)
+  const builds = gitLsFiles(root).filter((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f));
+  const all = [read("pom.xml"), read("build.gradle"), read("build.gradle.kts"), ...builds.map(read), read("gradle/libs.versions.toml")].join("\n");
+  const kotlin = /kotlin-stdlib|org\.jetbrains\.kotlin|kotlin\(\s*"jvm"|kotlin-maven-plugin/.test(all);
+  const javaVersion =
+    pick(all, /<(?:java\.version|maven\.compiler\.release|maven\.compiler\.source)>([^<]+)</) ||
+    pick(all, /languageVersion(?:\.set\(|\s*=\s*)JavaLanguageVersion\.of\((\d+)\)/) ||
+    pick(all, /sourceCompatibility\s*=\s*(?:JavaVersion\.VERSION_)?['"]?([\d._]+)/).replace(/_/g, ".");
+  tech.push(`Java${javaVersion ? ` ${javaVersion}` : ""} · ${maven ? "Maven" : "Gradle"}${builds.length > 1 ? ` · ${builds.length} modül` : ""}${kotlin ? " · Kotlin" : ""}`);
+  const boot = pick(all, /<artifactId>spring-boot-starter-parent<\/artifactId>\s*<version>([^<]+)</) || pick(all, /org\.springframework\.boot['"]?\)?\s*version\s*['"]([^'"]+)/) || (/spring-boot/.test(all) ? "?" : "");
+  if (boot) tech.push(`Spring Boot${boot !== "?" ? ` ${boot}` : ""}`);
+  if (/quarkus/.test(all)) tech.push("Quarkus");
+  if (/micronaut/.test(all)) tech.push("Micronaut");
+  const testFw = [
+    [/junit-jupiter|junit\.jupiter|useJUnitPlatform/, "JUnit 5"],
+    [/<artifactId>junit<\/artifactId>|['"]junit:junit:/, "JUnit 4"],
+    [/mockito/, "Mockito"],
+    [/assertj/, "AssertJ"],
+    [/testcontainers/, "Testcontainers"],
+    [/kotest/, "Kotest"],
+    [/mockk/, "MockK"],
+  ].filter(([re]) => (re as RegExp).test(all)).map(([, n]) => n);
+  if (testFw.length) tech.push(`Test: ${testFw.join(", ")}`);
+  for (const [re, label] of [[/spring-boot-starter-data-jpa|hibernate-core/, "Veri: JPA/Hibernate"], [/mybatis/, "Veri: MyBatis"], [/flyway/, "Göç: Flyway"], [/liquibase/, "Göç: Liquibase"], [/lombok/, "Lombok"], [/mapstruct/, "MapStruct"]] as [RegExp, string][]) if (re.test(all)) tech.push(label);
+  if (/spotless|checkstyle|google-java-format/.test(all)) notes.push("Spotless/Checkstyle bulundu: bütün projede çalıştıkları için format ve lint komutu kendiliğinden eklenmedi; istersen commands altına yaz.");
+
+  const mvn = file("mvnw") ? "./mvnw" : "mvn";
+  const gradle = file("gradlew") ? "./gradlew" : "gradle";
+  const commands = maven
+    ? {
+        install: "",
+        // -q yok: "Tests run: N" satırı test koştuğunu gösterir; filtre eşleşmeyen modüllerde hata vermez
+        testRelated: `${mvn} -B -ntp test -Dtest='{{testClasses}}' -Dsurefire.failIfNoSpecifiedTests=false -DfailIfNoTests=false`,
+        typecheck: `${mvn} -B -ntp -q test-compile`,
+        lint: "",
+        format: "",
+        commitCheck: "",
+      }
+    : {
+        install: "",
+        // her test sınıfı kendi modülünün test görevinde; eşleşmeyen modülde "No tests found" hatası olmasın
+        testRelated: `${gradle} {{gradleTests}} --console=plain`,
+        typecheck: `${gradle} testClasses --console=plain -q`,
+        lint: "",
+        format: "",
+        commitCheck: "",
+      };
+  if (!file(maven ? "mvnw" : "gradlew")) notes.push(`${maven ? "Maven" : "Gradle"} wrapper yok; makinedeki \`${maven ? "mvn" : "gradle"}\` kullanılır.`);
+  return {
+    stack: "java",
+    tech,
+    commands,
+    linkDirs: [],
+    edit: ["**"],
+    // ortam ayarları (parola, bağlantı dizesi) çoğunlukla burada durur
+    readDeny: [...COMMON_DENY, "**/application-*.yml", "**/application-*.yaml", "**/application-*.properties", "**/bootstrap-*.yml", ".mvn/**/settings.xml"],
+    notes,
+  };
+}
+
 function gitLsFiles(root: string): string[] {
   const r = git(["ls-files"], root);
   return r.code === 0 ? r.stdout.split("\n").filter(Boolean) : [];
@@ -224,6 +310,7 @@ function detectStack(root: string): Detected {
   if (ls.some((f) => f.endsWith(".sln") || f.endsWith(".csproj")) || gitLsFiles(root).some((f) => f.endsWith(".csproj"))) {
     return detectDotnet(root);
   }
+  if (ls.some((f) => f === "pom.xml" || f === "build.gradle" || f === "build.gradle.kts" || f === "settings.gradle" || f === "settings.gradle.kts")) return detectJava(root);
   const pkg = readJson(path.join(root, "package.json"));
   if (pkg) return detectNode(root, pkg);
   return {

@@ -9,7 +9,7 @@ flowloop bir geliştirme görevini beş rollü bir AI ekibine yaptırır ve sonu
 | İlk kez kuruyorum | [1. Gereksinimler](#1-gereksinimler) → [2. Kurulum](#2-kurulum) → [3. Hesaplar](#3-hesap-bilgileri-flowloop-setup) → [4. Projeye eklemek](#4-bir-projeye-eklemek-proje-başına-bir-kez) → [5. Baştan sona ilk görev](#5-baştan-sona-ilk-görev) |
 | Jira kullanmıyorum | [Jira kullanmıyorsan](#jira-kullanmıyorsan) ve [Görevi dosyadan vermek](#görevi-dosyadan-vermek-jirasız) |
 | GitHub ya da GitLab kullanıyorum | [Push erişimi](#push-erişimi-github-gitlab-bitbucket) |
-| Projem Python, Go, Java… | [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
+| Projem Python, Go… | [Tanınmayan teknolojiler](#tanınmayan-teknolojiler) |
 | Terminal yerine tarayıcı ya da VS Code istiyorum | [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui) |
 | Açık bir PR'ı inceletmek istiyorum | [Kod review](#kod-review) |
 | Rollerin hangi modelle çalışacağını seçmek istiyorum | [Model seçimi](#model-seçimi) (isteğe bağlı) |
@@ -277,9 +277,20 @@ git add .gitignore && git commit -m "chore: flowloop klasörünü gitignore'a ek
 - **`.flowloop/` git'e girmez.** Ayarlar, görev dosyaları ve dersler senin bilgisayarında kalır; ekipteki herkes projede `flowloop init` çalıştırır. Ortak ayar istiyorsanız `flowloop.yaml`'ı aranızda paylaşın.
 - **Projenin kuralları kendiliğinden kullanılır:** `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.github/copilot-instructions.md`, `.windsurfrules`. Dosyanın git'te izleniyor olması gerekir.
 
+### Java ve Angular
+
+- **Java (Maven / Gradle, Kotlin dahil):** kökte `pom.xml` ya da `build.gradle(.kts)` varsa tanınır. Wrapper (`./mvnw`, `./gradlew`) varsa o kullanılır.
+  - Testler sadece değişen test sınıflarıyla çalışır. Maven: `mvn -B -ntp test -Dtest='{{testClasses}}' …`. Gradle: `./gradlew {{gradleTests}}`; her test sınıfı kendi modülünün görevinde koşar (`':api:test' --tests '*OrderTest'`).
+  - Tip kontrolü `test-compile` (Maven) ya da `testClasses` (Gradle); projede önceden var olan derleme hataları sayılmaz.
+  - `application-*.yml/.properties` dosyaları okunamaz (ortam ayarları ve parolalar). Spotless/Checkstyle bütün projede çalıştığı için format ve lint kendiliğinden eklenmez; istersen `commands` altına yaz.
+  - Maven/Gradle paket deposu `401`/`403` ve `JAVA_HOME` yok hataları ortam hatası sayılır; developer'a gitmez.
+- **Angular:** `@angular/core` varsa tanınır. Jest ya da Vitest varsa onlarla, yoksa Karma ile sadece değişen spec'ler koşar: `npx ng test --watch=false --browsers=ChromeHeadless {{testFiles:--include}}` (Chrome gerekir). Tip kontrolü `tsconfig.app.json` ve `tsconfig.spec.json` ile.
+- Yeni yer tutucular: `{{testClasses}}` (test sınıfları, virgülle), `{{gradleTests}}` (Gradle modül görevleri), `{{testFiles:--bayrak}}` (her test dosyası bayrakla).
+- Mevcut bir projede algılamayı yenilemek için: `flowloop init --force` (ayarlarını korumak istiyorsan önce yedekle).
+
 ### Tanınmayan teknolojiler
 
-React Native/Expo, React, Next.js, Node, NestJS ve .NET dışındaki projelerde `flowloop init` "Stack algılanamadı" der. O zaman `.flowloop/flowloop.yaml` içinde en az test komutunu yazarsın. Python için bir örnek (projene göre uyarla):
+React Native/Expo, React, Next.js, Angular, Node, NestJS, .NET ve Java (Maven/Gradle) dışındaki projelerde `flowloop init` "Stack algılanamadı" der. O zaman `.flowloop/flowloop.yaml` içinde en az test komutunu yazarsın. Python için bir örnek (projene göre uyarla):
 
 ```yaml
 commands:

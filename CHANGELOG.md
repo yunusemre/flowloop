@@ -21,6 +21,8 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **.NET'te sadece etkilenen projeler derlenir.** Tip kontrolünde `{{project:App.sln}}` yer tutucusu: değişen dosyaların projeleri ve onlara referans veren projeler bulunur, sadece bunların kökleri derlenir (base'de de aynıları). Geniş etkili bir dosya (solution, `Directory.*.props`, `global.json`, `nuget.config`) değiştiyse ya da kapsam hesaplanamazsa eskisi gibi solution derlenir. `flowloop init` yeni projelerde bunu yazar; mevcut `flowloop.yaml`'da `typecheck: "dotnet build {{project:App.sln}} --no-restore -nologo -clp:NoSummary"` olarak değiştirebilirsin.
 - **Mutasyon testlerine üst sınır.** `mutation.maxRuns` (varsayılan 8, reviewer turları dahil çalıştırma başına). Sınır dolunca test çalışmaz; reviewer kalan kriterler için mutasyon yapmaz, FAIL vermez ve bunu raporuna yazar. `0` = sınırsız.
 
+- **Java ve Angular tanınır.** Java (Maven / Gradle, Kotlin dahil): teknoloji özeti (Java sürümü, Spring Boot, JUnit, Mockito…), sadece değişen test sınıflarını koşturan komutlar (Maven `-Dtest`, Gradle'da modül başına `--tests`), `test-compile` / `testClasses` ile tip kontrolü, Maven ve Kotlin derleme hatalarının base ile karşılaştırılması, `application-*.yml` okuma yasağı, paket deposu ve `JAVA_HOME` ortam hataları. Angular: Karma ile sadece değişen spec'ler (Jest/Vitest varsa onlar), `tsconfig.app.json` / `tsconfig.spec.json` ile tip kontrolü. Review'a Java/Kotlin ve Angular kuralları eklendi. Yeni yer tutucular: `{{testClasses}}`, `{{gradleTests}}`, `{{testFiles:--bayrak}}`.
+
 ### Değişti
 - Arayüzde, belgelerde ve testlerde örnekler genelleştirildi (ör. `PROJ-123`, `~/projeler`); bir test bunu korur.
 

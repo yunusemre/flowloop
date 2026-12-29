@@ -1,0 +1,11 @@
+### Java / Kotlin (Spring)
+- Spring: `@Transactional`'ın aynı sınıf içinden çağrılan metotta çalışmaması (proxy); `private` metotta `@Transactional`; birlikte olması gereken yazmaların tek transaction'da olmaması; salt okunan işlemde `readOnly` eksikliği.
+- JPA/Hibernate: döngü içinde sorgu ya da tembel yükleme (N+1); transaction dışında `LazyInitializationException`; sınırsız `findAll()`; entity'nin doğrudan API cevabı olarak dönmesi; `equals`/`hashCode`'un değişebilen alanlarla yazılması.
+- Kaynakların bırakılmaması (`try-with-resources`/`use` yok): stream, bağlantı, `InputStream`.
+- `Optional.get()` kontrolsüz; `null` dönen metodun sonucunun denetlenmemesi; Kotlin'de `!!` ile susturulan null.
+- Eşzamanlılık: paylaşılan `HashMap`/`SimpleDateFormat`; `@Async`/`CompletableFuture`'da yutulan hata; sınırsız thread havuzu; Kotlin coroutine'de `GlobalScope` ya da bloklayan çağrı.
+- `catch (Exception e)` ile yutulan hata; `e.printStackTrace()`; yığın izini kaybeden yeniden fırlatma.
+- Para için `double`/`float` (yerine `BigDecimal`, `compareTo` ile karşılaştırma); `BigDecimal(double)`.
+- Kültüre bağlı `toUpperCase()`/`toLowerCase()`/`String.format` (Türkçe `i/İ` sorunu, `Locale.ROOT`); `LocalDateTime` ile saat diliminin karışması.
+- JDBC/JPQL'e string birleştirme ile giren değer; doğrulanmadan kullanılan istek gövdesi (`@Valid` eksik).
+- Projenin Java/Kotlin ve Spring sürümünde olmayan bir API önerme; sürümü kurallar dosyasından kontrol et.

@@ -144,7 +144,7 @@ export function changedExisting(cwd: string, exclude: string[] = []): string[] {
 /** Komuttaki {{files}} / {{testFiles}} yer tutucularını tek tırnaklı dosya listesiyle doldurur. */
 export const TEST_FILE = /(^|\/)(__tests__|tests?)\/|[._-](test|spec)s?\.[cm]?[jt]sx?$|Tests?\.cs$/i;
 /** Komutun sadece bu işin testlerini çalıştırdığını gösteren yer tutucular */
-export const TEST_PLACEHOLDER = /\{\{(testFiles|testProject|testProjects|testFilter)\}\}/;
+export const TEST_PLACEHOLDER = /\{\{(testFiles|testProject|testProjects|testFilter|testClasses|gradleTests)(:[^}]*)?\}\}/;
 
 /** Bir dosyanın ait olduğu proje dosyası (.csproj vb.): en yakın üst klasördeki */
 export function nearestProject(file: string, cwd: string, ext = [".csproj", ".fsproj", ".vbproj"]): string | undefined {
@@ -256,6 +256,9 @@ export function unrunnableTestProjects(files: string[], cwd: string, platform = 
  *   {{testProjects}} test dosyalarının projeleri (.csproj), boşlukla
  *   {{testProject}}  komut her test projesi için ayrı çalışır (&& ile); {{testFilter}} o projedeki
  *                    test sınıflarına göre dotnet --filter ifadesi olur
+ *   {{testFiles:--include}}  her test dosyası bayrakla: --include 'a.spec.ts' --include 'b.spec.ts' (Angular Karma)
+ *   {{testClasses}}  test dosyalarının sınıf adları, virgülle (Maven: -Dtest=FooTest,BarTest)
+ *   {{gradleTests}}  her test dosyasının Gradle modülünde: ':api:test' --tests '*FooTest' (kök modülde ':test')
  */
 export function fillFiles(
   command: string,
@@ -289,6 +292,9 @@ export function fillFiles(
       })
       .replace(/\{\{files\}\}/g, files.map(quote).join(" "))
       .replace(/\{\{testFiles\}\}/g, tests.map(quote).join(" "))
+      .replace(/\{\{testFiles:(-[\w-]+)\}\}/g, (_m, flag: string) => tests.map((t) => `${flag} ${quote(t)}`).join(" "))
+      .replace(/\{\{testClasses\}\}/g, [...new Set(tests.map(className))].join(","))
+      .replace(/\{\{gradleTests\}\}/g, () => gradleTests(tests, cwd))
       .replace(/\{\{testProjects\}\}/g, [...byProject.keys()].map(quote).join(" "));
   if (!/\{\{testProject\}\}/.test(command)) return base(command).replace(/\{\{testFilter\}\}/g, filter(tests));
   if (!byProject.size) return "";
@@ -394,6 +400,32 @@ export function fillProject(command: string, files: string[], cwd: string, platf
   const roots = affectedDotnetProjects(files, cwd, { solution: /\.slnx?$/i.test(fallback) ? fallback : undefined })?.filter((p) => platform === "win32" || !isClassicDotnetProject(p, cwd));
   if (!roots?.length) return whole();
   return { command: roots.map((p) => command.replace(m[0], quote(p))).join(" ; "), projects: roots };
+}
+
+/** Test dosyasından sınıf adı: src/test/java/a/b/FooTest.java → FooTest */
+const className = (f: string) => path.basename(f).replace(/\.[^.]+$/, "");
+
+/** Gradle modülü: dosyanın en yakın build.gradle(.kts) klasörü → ":a:b" (kök "") */
+export function gradleModule(file: string, cwd: string): string {
+  let dir = path.dirname(file);
+  for (;;) {
+    if (dir === "." || !dir || dir === "/") return "";
+    if (fs.existsSync(path.join(cwd, dir, "build.gradle")) || fs.existsSync(path.join(cwd, dir, "build.gradle.kts"))) return ":" + slashPath(dir).split("/").join(":");
+    dir = path.dirname(dir);
+  }
+}
+
+/** Her test dosyası kendi modülünün test görevinde: başka modülde "No tests found" hatası çıkmaz */
+function gradleTests(tests: string[], cwd: string): string {
+  const byModule = new Map<string, Set<string>>();
+  for (const t of tests.filter((f) => /\.(java|kt|groovy|scala)$/i.test(f))) {
+    const m = gradleModule(t, cwd);
+    byModule.set(m, (byModule.get(m) ?? new Set()).add(className(t)));
+  }
+  return [...byModule]
+    // kök modül ":test" (sadece kökün görevi; "test" bütün modüllerinkini çalıştırırdı)
+    .map(([m, cls]) => `'${m}:test' ${[...cls].map((c) => `--tests '*${c}'`).join(" ")}`)
+    .join(" ");
 }
 
 /**

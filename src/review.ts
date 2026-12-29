@@ -110,6 +110,7 @@ const LANGS: { id: string; ext: RegExp }[] = [
   { id: "csharp", ext: /\.(cs|cshtml|razor)$/i },
   { id: "sql", ext: /\.sql$/i },
   { id: "typescript", ext: /\.[cm]?[jt]sx?$/i },
+  { id: "java", ext: /\.(java|kt|kts)$/i },
 ];
 
 /** Farktaki dosyaların dilleri; "genel" her zaman var */

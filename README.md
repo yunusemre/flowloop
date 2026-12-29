@@ -20,8 +20,8 @@ Bütün ayrıntılar: **[Kullanım kılavuzu (KULLANIM.md)](KULLANIM.md)** · S�
 | | Durum |
 |---|---|
 | İşletim sistemi | macOS, Linux, Windows 10/11 |
-| Hazır tanınan projeler | React Native/Expo, React, Next.js, Node, NestJS, .NET |
-| Diğer diller (Python, Go, Java…) | Çalışır, ama test komutunu bir kez [elle yazman](KULLANIM.md#tanınmayan-teknolojiler) gerekir |
+| Hazır tanınan projeler | React Native/Expo, React, Next.js, Angular, Node, NestJS, .NET, Java (Maven/Gradle, Kotlin, Spring Boot) |
+| Diğer diller (Python, Go…) | Çalışır, ama test komutunu bir kez [elle yazman](KULLANIM.md#tanınmayan-teknolojiler) gerekir |
 | Yapay zekâ erişimi | **Zorunlu.** Claude aboneliği, Anthropic API anahtarı ya da Cursor aboneliği |
 | Jira | İsteğe bağlı. Sadece Jira Cloud (`*.atlassian.net`) desteklenir |
 | Kod deposu | GitHub, GitLab ya da Bitbucket; push yetkin olmalı |

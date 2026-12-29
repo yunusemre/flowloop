@@ -40,6 +40,7 @@ test("gizli ve üretilmiş dosyalar incelemeye girmez", () => {
 
 test("dil kuralları: sadece farktaki diller; proje kendi kuralını yazabilir", () => {
   assert.deepEqual(languagesOf(["a.cs", "b.sql", "c.py"]), ["genel", "csharp", "sql"]);
+  assert.deepEqual(languagesOf(["src/main/java/A.java", "b.kt"]), ["genel", "java"]);
   const root = tmp("rules");
   fs.mkdirSync(path.join(root, ".flowloop/review"), { recursive: true });
   fs.writeFileSync(path.join(root, ".flowloop/review/sql.md"), "### SQL\n- bizim kural");

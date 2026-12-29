@@ -35,17 +35,19 @@ export const shellRunner: CheckRunner = { run: (c, cwd) => runConfigured(c, cwd)
  * Tip kontrolünde sadece HATA satırları sayılır ("error CS0103:", "error TS2322:", "error NETSDK1004:").
  * Uyarılar (ör. NuGet güvenlik uyarıları, ağ erişimine göre değişen NU1900) bloklamaz.
  */
-const ISSUE = /\berror\s+[A-Z]{1,8}\d+\s*:|:\s*error\s*:/i;
+const ISSUE = /\berror\s+[A-Z]{1,8}\d+\s*:|:\s*error\s*:|^\[ERROR\] \S+\.(java|kt|scala|groovy)\b|^e: \S+\.kts?\b/i;
 
 /** Ortam ve ayar hataları: kod değil makine ya da ayar sorunu; developer düzeltemez, tur harcanmaz */
 const ENV_FAILURES: [RegExp, string][] = [
   [/DockerUnavailableException|Failed to connect to Docker endpoint|Cannot connect to the Docker daemon|docker\.sock.*(refused|no such file)/i, "Docker çalışmıyor (testler Docker/Testcontainers kullanıyor). Docker Desktop'ı başlatıp tekrar çalıştır."],
   [/\bNU1301\b|Unable to load the service index for source|Response status code does not indicate success: 40[13]\b/i, "Paket deposuna erişilemiyor (NuGet: kimlik bilgisi ya da ağ). Kimlik bilgisini paket deposunun önerdiği yolla bu makinede tanımla (kullanıcı düzeyindeki NuGet ayarı ya da ortam değişkeni); repoya ya da flowloop.yaml'a yazma."],
   [/npm ERR! code E40[13]\b|npm error code E40[13]\b|ERR_PNPM_FETCH_40[13]\b|\b401 Unauthorized\b.*registry|registry.*\b401 Unauthorized\b/i, "Paket deposuna erişilemiyor (npm: kimlik bilgisi ya da ağ). Kimlik bilgisini bu makinede tanımla (kullanıcı düzeyindeki .npmrc ya da ortam değişkeni); repoya yazma."],
+  [/Could not (transfer|resolve|find) [^\n]*(status code: 40[13]|\b40[13]\b|Unauthorized|Forbidden)|Received status code 40[13] from server|Could not GET '[^']*'\. Received status code 40[13]/i, "Paket deposuna erişilemiyor (Maven/Gradle: kimlik bilgisi ya da ağ). Kimlik bilgisini bu makinede tanımla (~/.m2/settings.xml, ~/.gradle/gradle.properties ya da ortam değişkeni); repoya yazma."],
+  [/JAVA_HOME is not (set|defined correctly)|Unable to locate a Java Runtime|No Java runtime present|ERROR: JAVA_HOME/i, "Java bulunamadı (JAVA_HOME tanımlı değil ya da JDK kurulu değil). JDK'yı kurup JAVA_HOME'u ayarla."],
   [/(^|\n)[^\n]*\bcommand not found\b|is not recognized as an internal or external command|Could not execute because the specified command or file was not found|Unrecognized command or argument/i, "Komut bulunamadı ya da aracın kurulu sürümünde yok. flowloop.yaml'daki komutu ve aracın sürümünü kontrol et: flowloop check."],
 ];
 /** Test koşucusunun "hiç test bulunamadı/koşmadı" çıktıları */
-const NO_TESTS = /No test is available|No test matches the given testcase filter|Total tests:\s*0\b|\b0 tests? (ran|passed|found)\b|No tests (were )?(found|ran)|Kullanılabilir test yok|Verilen test durumu filtresiyle eşleşen test yok/i;
+const NO_TESTS = /No test is available|No tests found for given includes|No tests to run|No test matches the given testcase filter|Total tests:\s*0\b|\b0 tests? (ran|passed|found)\b|No tests (were )?(found|ran)|Kullanılabilir test yok|Verilen test durumu filtresiyle eşleşen test yok/i;
 /** dotnet test / vstest'in test koştuğunu gösteren özet satırları (İngilizce ve Türkçe) */
 const RAN_TESTS = /Passed!|Failed!|Total tests:\s*[1-9]|Passed:\s*[1-9]|Failed:\s*[1-9]|Başarılı!|Başarısız!|Toplam test( sayısı)?:\s*[1-9]|Başarılı:\s*[1-9]/i;
 
@@ -53,6 +55,8 @@ const RAN_TESTS = /Passed!|Failed!|Total tests:\s*[1-9]|Passed:\s*[1-9]|Failed:\
 export function noTestsRan(command: string, output: string): boolean {
   if (NO_TESTS.test(output)) return true;
   if (/\bdotnet\s+test\b|vstest\.console/i.test(command)) return !RAN_TESTS.test(output);
+  // Maven: filtre hiçbir sınıfla eşleşmezse başarılı döner ama "Tests run: N" (N>0) satırı olmaz
+  if (/(^|[\s/'"])mvnw?\b/.test(command) && /-Dtest=/.test(command)) return !/Tests run:\s*[1-9]/.test(output);
   return false;
 }
 
@@ -68,7 +72,7 @@ const TEST_SUMMARY = /^(Failed!|Başarısız!)\s*-/;
 /** Koşu yarıda kesildi: eksik liste base ile karşılaştırılamaz */
 const TEST_ABORTED = /test run (was )?aborted|host process crashed|aborting test run/i;
 const testFailures = (lines: string[]) => lines.filter((l) => TEST_FAIL.test(l) && !TEST_SUMMARY.test(l));
-const TEST_FAIL = /(✕|✗|×|●\s|\bFAIL\b|\bnot ok\b|\bFailed\b)/;
+const TEST_FAIL = /(✕|✗|×|●\s|\bFAIL\b|\bFAILED\b|\bnot ok\b|\bFailed\b|^\[ERROR\] {1,3}\w[\w.$]*\.\w+:\d+)/;
 
 export function normalize(output: string, roots: string[]): string[] {
   let s = output.replace(/\x1b\[[0-9;]*m/g, "");
@@ -81,6 +85,9 @@ export function normalize(output: string, roots: string[]): string[] {
         .replace(/\[(<\s*)?\d+([.,]\d+)?\s*(ms|s|m|h)(\s+\d+\s*(ms|s|m))*\]/g, "")
         .replace(/\(\d+,\d+\)/g, "")
         .replace(/:\d+:\d+/g, "")
+        // Maven "Foo.java:[12,5]", javac/Gradle "Foo.java:12: error"
+        .replace(/:\[\d+,\d+\]/g, "")
+        .replace(/\.(java|kt|scala|groovy):\d+:/g, ".$1:")
         .replace(/^\s*\d+:\d+\s+/, "")
         .replace(/\s+/g, " ")
         .replace(/\(\d+(\.\d+)?\s*m?s\)/g, "")
