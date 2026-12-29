@@ -133,7 +133,7 @@ function parseRoleFile(file: string): { persona: string; body: string } {
   return { persona: String(fm.persona).trim(), body: m[2].trim() };
 }
 
-export function loadRoles(root: string, cfg: FlowloopConfig, o: { home?: string; backend?: string } = {}): Record<RoleName, RoleSpec> {
+export function loadRoles(root: string, cfg: FlowloopConfig, o: { home?: string; backend?: string; backends?: Partial<Record<RoleName, string>> } = {}): Record<RoleName, RoleSpec> {
   const out = {} as Record<RoleName, RoleSpec>;
   for (const name of ROLE_NAMES) {
     const override = path.join(root, FLOWLOOP_DIR, "roles", `${name}.md`);
@@ -147,7 +147,7 @@ export function loadRoles(root: string, cfg: FlowloopConfig, o: { home?: string;
       rulesetSource: rs.source,
       promptTemplate: body,
       perms: permissionsFor(name, cfg),
-      model: modelFor(cfg, name, o).model,
+      model: modelFor(cfg, name, { home: o.home, backend: o.backends?.[name] ?? o.backend }).model,
       effort: name === "review" ? cfg.review.effort : undefined,
       source: file === override ? path.relative(root, override) : "yerleşik",
     };

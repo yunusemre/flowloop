@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { runWithBudget, type AgentRequest, type AgentRunner, type BudgetRequest } from "./agent.js";
-import { createRunner, type Backend } from "./backend.js";
+import { BACKEND_LABEL, createRunner, type Backend } from "./backend.js";
 import { BATCH_FILE, BATCH_PREFIX, runBatch } from "./batch.js";
 import { CONFIG_FILE, isEffort, isGitRepo, loadConfig, type Effort, workDirsFor, type ExtraRelated, MODEL_SUGGESTIONS, cleanModels, modelFor, readUserConfig, writeUserConfig, type ModelPrefs } from "./config.js";
 import type { Logger } from "./log.js";
@@ -13,6 +13,7 @@ import {
   FlowloopError,
   resumeRun,
   runTask,
+  costText,
   type ChangeDecision,
   type ChangeReviewInfo,
   type PlanDecision,
@@ -23,7 +24,7 @@ import {
   type TriageChoice,
 } from "./orchestrator.js";
 import type { QuestionDecision } from "./questions.js";
-import { PACKAGE_ROOT } from "./roles.js";
+import { PACKAGE_ROOT, type RoleName } from "./roles.js";
 import { readText } from "./platform.js";
 import { ReviewError, parsePrUrl, resolvePrRef, sameRepo } from "./prhost.js";
 import { redact } from "./redact.js";
@@ -736,7 +737,7 @@ export interface UiOptions {
   token?: string;
   home?: string;
   /** Testlerde gerçek ajan yerine */
-  createAgent?: (root: string) => { runner: AgentRunner; backend: Backend; reason: string };
+  createAgent?: (root: string) => { runner: AgentRunner; backend: Backend; backends?: Partial<Record<RoleName, Backend>>; reason: string };
   /** Testlerde ek çalıştırma seçenekleri (noFetch, home...) */
   runExtras?: Partial<RunOptions>;
   /** Testlerde gerçek Bitbucket/GitHub yerine */
@@ -876,15 +877,15 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
       await new Promise((r) => setTimeout(r, 250));
       try {
         const r = (opts.createAgent ?? ((root: string) => createRunner(loadConfig(root))))(configRoot(p));
-        s.push("info", `Ajan: ${r.backend === "cursor" ? "Cursor CLI" : "Claude (Agent SDK)"} — ${r.reason}`);
+        s.push("info", `Ajan: ${BACKEND_LABEL[r.backend]} — ${r.reason}`);
         const onRunStarted = (id: string) => {
           s.runId = id;
           scheduleSave(s.id);
         };
-        const sum = await work(s, { ...opts.runExtras, ...s.callbacks(), agent: r.runner, backend: r.backend, log: s.logger(), onRunStarted });
+        const sum = await work(s, { ...opts.runExtras, ...s.callbacks(), agent: r.runner, backend: r.backend, backends: r.backends, log: s.logger(), onRunStarted });
         s.status = "done";
         if (sum) {
-          s.summary = { runId: sum.id, branch: sum.branch, prUrl: sum.prUrl, jiraCommentUrl: sum.jiraCommentUrl, cost: sum.backend === "cursor" ? undefined : sum.totalCostUsd, durationMs: sum.durationMs };
+          s.summary = { runId: sum.id, branch: sum.branch, prUrl: sum.prUrl, jiraCommentUrl: sum.jiraCommentUrl, cost: costText(sum).startsWith("$") ? sum.totalCostUsd : undefined, durationMs: sum.durationMs };
           s.push("done", doneText(sum));
         } else s.push("done", "Bitti.");
       } catch (e) {
@@ -920,7 +921,7 @@ export async function startUi(opts: UiOptions = {}): Promise<UiServer> {
         runRoot,
         perms: { tools: ["Read", "Glob", "Grep"], read: ["**", ...withProjects.map((q) => `@${q.name}:**`)], edit: [], bash: [] },
         policy: { repoRoot: s.project.root, runRoot, readDeny: s.project.workspace ? workspaceReadDeny(workspaceRepos(s.project.root)) : cfg.paths.readDeny, forbiddenFlags: {}, extraRoots },
-        model: modelFor(cfg, "analist", { home, backend: r.backend }).model,
+        model: modelFor(cfg, "analist", { home, backend: r.backends?.analist ?? r.backend }).model,
         budgetUsd: cfg.budgets.analist,
         isolation: cfg.isolation,
         claudeMd: true,
@@ -1316,7 +1317,7 @@ function doneText(s: RunSummary): string {
       ...(s.noCode.files?.length ? [] : s.noCode.scripts ?? []).flatMap((x) => [`Script (${x.lang || "metin"}):`, x.body.length > 8000 ? x.body.slice(0, 8000) + "\n…(devamı devir paketinde)" : x.body, ""]),
       ...(s.handoff ? [`Devir paketi: ${s.handoff}`] : []),
       ...(s.jiraCommentUrl ? [`Jira: ${s.jiraCommentUrl}`] : []),
-      ...(s.backend === "cursor" ? [] : [`$${s.totalCostUsd.toFixed(2)}`]),
+      costText(s),
       ...s.warnings.map((w) => `! ${w}`),
     ].join("\n");
   }
@@ -1333,7 +1334,7 @@ function doneText(s: RunSummary): string {
   }
   if (s.handoff) lines.push(`Elle yapılacaklar ve devir paketi: ${s.handoff}`);
   if (s.jiraCommentUrl) lines.push(`Jira: ${s.jiraCommentUrl}`);
-  const cost = s.backend === "cursor" ? "" : ` · $${s.totalCostUsd.toFixed(2)}`;
+  const cost = ` · ${costText(s)}`;
   lines.push(`${s.iterations} tur${cost}${s.durationMs ? ` · ${fmtDuration(s.durationMs)}` : ""}`);
   for (const w of s.warnings) lines.push(`! ${w}`);
   return lines.join("\n");

@@ -22,7 +22,7 @@ Bütün ayrıntılar: **[Kullanım kılavuzu (KULLANIM.md)](KULLANIM.md)** · S�
 | İşletim sistemi | macOS, Linux, Windows 10/11 |
 | Hazır tanınan projeler | React Native/Expo, React, Next.js, Angular, Node, NestJS, .NET, Java (Maven/Gradle, Kotlin, Spring Boot) |
 | Diğer diller (Python, Go…) | Çalışır, ama test komutunu bir kez [elle yazman](KULLANIM.md#tanınmayan-teknolojiler) gerekir |
-| Yapay zekâ erişimi | **Zorunlu.** Claude aboneliği, Anthropic API anahtarı ya da Cursor aboneliği |
+| Yapay zekâ erişimi | **Zorunlu.** Claude aboneliği, Anthropic API anahtarı, Cursor aboneliği ya da Codex (ChatGPT hesabı / OpenAI API anahtarı). Roller farklı araçlarla da çalışabilir: ör. kodu Claude yazar, reviewer Codex olur |
 | Jira | İsteğe bağlı. Sadece Jira Cloud (`*.atlassian.net`) desteklenir |
 | Kod deposu | GitHub, GitLab ya da Bitbucket; push yetkin olmalı |
 | Arayüz dili | Türkçe ve İngilizce (sohbet arayüzü ve eklenti; ajan mesajları şimdilik Türkçe) |

@@ -244,7 +244,7 @@ export interface PrReviewOptions {
   root: string;
   ref: PrRef;
   agent: AgentRunner;
-  backend?: "claude" | "cursor";
+  backend?: string;
   log: Logger;
   home?: string;
   effort?: Effort;
@@ -307,7 +307,7 @@ export async function reviewPr(o: PrReviewOptions): Promise<PrReviewResult> {
     fs.writeFileSync(rulesFile, composeRules(cfg, root, root, home).text);
     const role = loadRoles(root, cfg, { home, backend: o.backend }).review;
     const effort = o.effort ?? cfg.review.effort;
-    log.info(`Model: ${role.model ?? "aracın varsayılanı"}${o.backend === "cursor" ? "" : ` · ${effort}`} · ${files.length} dosya · kurallar: ${languagesOf(files.map((f) => f.path)).join(", ")}`);
+    log.info(`Model: ${role.model ?? "aracın varsayılanı"}${o.backend && o.backend !== "claude" ? "" : ` · ${effort}`} · ${files.length} dosya · kurallar: ${languagesOf(files.map((f) => f.path)).join(", ")}`);
     const res = await runWithBudget(o.agent, {
       role: "review",
       persona: role.persona,

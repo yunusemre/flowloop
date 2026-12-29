@@ -14,12 +14,15 @@ export interface UserConfig {
   /** Bütün projelerde geçerli Claude modelleri; projenin flowloop.yaml'ındaki model ayarı önceliklidir */
   models?: ModelPrefs;
 }
+export const AGENT_KINDS = ["claude", "cursor", "codex"] as const;
+export type AgentKind = (typeof AGENT_KINDS)[number];
 
 export const MODEL_KEYS = ["default", "analist", "developer", "reviewer", "review", "committer"] as const;
 export type ModelKey = (typeof MODEL_KEYS)[number];
 export type ModelPrefs = Partial<Record<ModelKey, string>>;
 /** Arayüzde ve terminalde önerilen modeller; başka bir model adı da yazılabilir */
-export const MODEL_SUGGESTIONS = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+// "codex" / "cursor": o aracın varsayılan modeli; belirli model için "codex:<model>"
+export const MODEL_SUGGESTIONS = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "codex", "cursor"];
 
 /** Geçerli model ayarları; tanınmayan anahtar ve boş değer atılır, geçersiz ad hata verir */
 export function cleanModels(v: unknown): ModelPrefs {
@@ -29,6 +32,7 @@ export function cleanModels(v: unknown): ModelPrefs {
     const m = String((v as Record<string, unknown>)[k] ?? "").trim();
     if (!m) continue;
     if (!/^[A-Za-z0-9][\w.:/@[\]-]{0,119}$/.test(m)) throw new ConfigError(`Geçersiz model adı (${k}): ${m}`);
+    if (/^(claude|cursor|codex):$/.test(m)) throw new ConfigError(`Model adı eksik (${k}): ${m} — sadece "${m.slice(0, -1)}" yaz`);
     out[k] = m;
   }
   return out;
@@ -50,13 +54,32 @@ export interface ResolvedModel {
  * Rolün modeli: projede rol → projede genel → bütün projeler için rol → bütün projeler için genel → aracın varsayılanı.
  * Bütün projeler için olanlar Claude model adlarıdır; Cursor ile çalışırken kullanılmaz.
  */
+/**
+ * Model tercihinde araç da yazılabilir: "codex" (Codex'in varsayılanı), "codex:gpt-5.5", "cursor:gpt-5";
+ * sadece model adı Claude demektir. Rol başına araç seçimi de buradan gelir (projede roles.<rol>.agent önceliklidir).
+ */
+export function parseModelPref(v: string | undefined): { agent?: AgentKind; model?: string } {
+  if (!v) return {};
+  const m = /^(claude|cursor|codex)(?::(.+))?$/.exec(v.trim());
+  return m ? { agent: m[1] as AgentKind, model: m[2] } : { model: v.trim() };
+}
+
 export function modelFor(cfg: { model: string; roles: Partial<Record<Exclude<ModelKey, "default">, { model?: string }>> }, role: Exclude<ModelKey, "default">, o: { home?: string; backend?: string } = {}): ResolvedModel {
-  const own = cfg.roles[role]?.model || (role === "review" ? "" : cfg.model);
+  const be = o.backend ?? "claude";
+  // projenin genel `model`'i Claude/Cursor içindir; Codex'te sadece o role açıkça yazılan model
+  const own = be === "codex" ? cfg.roles[role]?.model : cfg.roles[role]?.model || (role === "review" ? "" : cfg.model);
   if (own) return { model: own, from: "proje" };
-  if (o.backend === "cursor") return { from: "varsayılan" };
   const u = readUserConfig(o.home).models ?? {};
-  if (role === "review") return u.review ? { model: u.review, from: "genel ayar" } : { model: REVIEW_MODEL, from: "varsayılan" };
-  const m = u[role] || u.default;
+  // genel ayardaki tercih sadece rolün çalıştığı araç içinse kullanılır
+  const mine = (v: string | undefined) => {
+    const p = parseModelPref(v);
+    return (p.agent ?? "claude") === be ? p.model : undefined;
+  };
+  if (role === "review") {
+    const r = mine(u.review);
+    return r ? { model: r, from: "genel ayar" } : be === "claude" ? { model: REVIEW_MODEL, from: "varsayılan" } : { from: "varsayılan" };
+  }
+  const m = mine(u[role]) ?? mine(u.default);
   return m ? { model: m, from: "genel ayar" } : { from: "varsayılan" };
 }
 export function userConfigFile(home = os.homedir()): string {
@@ -132,6 +155,8 @@ export const CONFIG_FILE = path.join(FLOWLOOP_DIR, "flowloop.yaml");
 const roleOverride = z
   .object({
     model: z.string().optional(),
+    /** Bu rolü çalıştıran araç (ör. reviewer'ı Codex yapsın); boş = genel ayar ya da `agent` */
+    agent: z.enum(["claude", "cursor", "codex"]).optional(),
     /** Ek bash komut önekleri (ör. developer için "npx expo-doctor") */
     extraBash: z.array(z.string()).default([]),
   })
@@ -310,8 +335,26 @@ export const configSchema = z
      *   auto   → Claude erişimi varsa Claude (Agent SDK), yoksa Cursor CLI
      *   claude → Claude Agent SDK
      *   cursor → Cursor CLI (agent / cursor-agent)
+     *   codex  → OpenAI Codex CLI (ChatGPT hesabı ya da OpenAI API anahtarı)
+     * Rol başına farklı araç: roles.<rol>.agent (ör. developer Claude, reviewer Codex).
      */
-    agent: z.enum(["auto", "claude", "cursor"]).default("auto"),
+    agent: z.enum(["auto", "claude", "cursor", "codex"]).default("auto"),
+    codex: z
+      .object({
+        /** Boş = PATH'teki codex */
+        bin: z.string().default(""),
+        /** Boş = Codex'in varsayılan modeli. roles.<rol>.model de kullanılabilir. */
+        model: z.string().default(""),
+        /** Rol başına süre sınırı (Codex dolar maliyeti bildirmez; token sayısı kaydedilir) */
+        timeoutMin: z.number().positive().default(30),
+        /** Codex'in kendi kum havuzu (flowloop'un yetki denetimine ek): workspace-write önerilir */
+        sandbox: z.enum(["read-only", "workspace-write", "danger-full-access"]).default("workspace-write"),
+        /** Kum havuzunda ağ erişimi (bağımlılık indiren testler için) */
+        network: z.boolean().default(true),
+        extraArgs: z.array(z.string()).default([]),
+      })
+      .strict()
+      .default({ bin: "", model: "", timeoutMin: 30, sandbox: "workspace-write", network: true, extraArgs: [] }),
     cursor: z
       .object({
         /** Boş = PATH'te cursor-agent, yoksa agent */

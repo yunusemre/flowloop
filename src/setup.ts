@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { claudeAvailable, findCursorBin } from "./backend.js";
+import { claudeAvailable, codexLoggedIn, findCursorBin } from "./backend.js";
 import { globalJiraBase, normalizeJiraBase, writeUserConfig } from "./config.js";
 import { color } from "./log.js";
 import { BITBUCKET_API, GITHUB_API, basicAuth, type HostKind } from "./prhost.js";
@@ -14,7 +14,7 @@ import { defaultStore, getCredential, mask, type SecretStore } from "./secrets.j
  * nereden alınacağını gösterir, doğrular ve güvenli yerde saklar.
  *
  *   1) Kimlik (git kullanıcı adı / e-posta) → commit'lerde "Başlatan" olarak görünür
- *   2) AI erişimi: Claude aboneliği (claude setup-token) | Anthropic API anahtarı | Cursor CLI
+ *   2) AI erişimi: Claude aboneliği (claude setup-token) | Anthropic API anahtarı | Cursor CLI | Codex CLI
  *   3) Jira: e-posta + API token (doğrulanır, kim olduğun gösterilir)
  *   4) Bitbucket SSH erişimi (push için)
  *
@@ -59,7 +59,7 @@ export const LINKS = {
 
 export interface SetupStatus {
   git: { name?: string; email?: string };
-  ai: { claude: boolean; claudeAccount?: string; claudeVia?: string; cursor?: string };
+  ai: { claude: boolean; claudeAccount?: string; claudeVia?: string; cursor?: string; codex?: string; codexLoggedIn?: boolean };
   jira: { email?: string; token?: string };
   ssh?: { ok: boolean; user?: string };
 }
@@ -93,6 +93,8 @@ export function setupStatus(deps: SetupDeps): SetupStatus {
       claudeVia: apiKey ? "Anthropic API anahtarı" : oauth ? "Claude aboneliği (token)" : login ? "Claude Code girişi" : undefined,
       claudeAccount: claudeAccount(deps.home),
       cursor: deps.which("cursor-agent"),
+      codex: deps.which("codex"),
+      codexLoggedIn: codexLoggedIn(deps.home, {}),
     },
     jira: { email: getCredential("JIRA_EMAIL", deps.store), token: getCredential("JIRA_API_TOKEN", deps.store) },
   };
@@ -134,6 +136,7 @@ export async function printStatus(deps: SetupDeps, io: Pick<SetupIO, "log">, opt
   if (s.ai.claude) io.log(ok(`Claude: ${s.ai.claudeVia}${s.ai.claudeAccount ? ` (${s.ai.claudeAccount})` : ""}`));
   else io.log(warn("Claude erişimi yok"));
   io.log(s.ai.cursor ? ok(`Cursor CLI: ${s.ai.cursor}`) : color.dim("  Cursor CLI: kurulu değil (isteğe bağlı)"));
+  io.log(s.ai.codex ? (s.ai.codexLoggedIn ? ok(`Codex CLI: ${s.ai.codex}`) : warn(`Codex CLI: ${s.ai.codex} — giriş yok (codex login)`)) : color.dim("  Codex CLI: kurulu değil (isteğe bağlı; ör. reviewer'ı Codex yapmak için)"));
   io.log(deps.jiraBase ? ok(`Jira adresi: ${deps.jiraBase}`) : warn("Jira adresi tanımlı değil (flowloop setup)"));
   if (s.jira.email && s.jira.token && deps.jiraBase) {
     if (opts.network) {
@@ -146,7 +149,7 @@ export async function printStatus(deps: SetupDeps, io: Pick<SetupIO, "log">, opt
     io.log(ssh.ok ? ok(`Bitbucket SSH${ssh.user ? `: ${ssh.user}` : ""}`) : warn("Bitbucket SSH erişimi yok (push için gerekli)"));
   }
   io.log(color.dim(`  Gizli bilgilerin saklandığı yer: ${deps.store.kind}`));
-  return !!(s.git.email && (s.ai.claude || s.ai.cursor) && s.jira.token && deps.jiraBase);
+  return !!(s.git.email && (s.ai.claude || s.ai.cursor || (s.ai.codex && s.ai.codexLoggedIn)) && s.jira.token && deps.jiraBase);
 }
 
 export async function runSetup(io: SetupIO, deps: SetupDeps, opts: { force?: boolean } = {}): Promise<void> {
@@ -173,6 +176,7 @@ export async function runSetup(io: SetupIO, deps: SetupDeps, opts: { force?: boo
   io.log(head("2/4 AI erişimi"));
   if (s.ai.claude && !opts.force) io.log(ok(`Claude: ${s.ai.claudeVia}${s.ai.claudeAccount ? ` (${s.ai.claudeAccount})` : ""}`));
   else if (s.ai.cursor && !opts.force) io.log(ok(`Cursor CLI: ${s.ai.cursor} (Claude erişimi yok; ajanlar Cursor ile çalışacak)`));
+  else if (s.ai.codex && s.ai.codexLoggedIn && !opts.force) io.log(ok(`Codex CLI: ${s.ai.codex} (Claude erişimi yok; ajanlar Codex ile çalışacak)`));
   else await setupAi(io, deps);
 
   // ───────────── 3) Jira ─────────────
@@ -196,6 +200,7 @@ async function setupAi(io: SetupIO, deps: SetupDeps): Promise<void> {
     "Claude aboneliğim (Pro/Max/Team) — Claude Code ile giriş yap",
     "Anthropic API anahtarı (console.anthropic.com, kullanım başına ücret)",
     "Cursor (Claude yoksa; Cursor aboneliğin kullanılır)",
+    "Codex (ChatGPT hesabın ya da OpenAI API anahtarı; rol başına da seçilebilir)",
     "Şimdilik geç",
   ]);
   if (choice === 0) {
@@ -252,6 +257,17 @@ async function setupAi(io: SetupIO, deps: SetupDeps): Promise<void> {
     io.log("Cursor'a giriş yapılıyor (tarayıcı açılacak)...");
     const r = deps.run(bin, ["login"], { interactive: true });
     io.log(r.code === 0 ? ok("Cursor girişi tamam") : warn("Cursor girişi tamamlanamadı; sonra: cursor-agent login"));
+  } else if (choice === 3) {
+    if (!deps.which("codex")) {
+      io.log(warn("Codex CLI kurulu değil."));
+      if (!(await io.confirm("Kurulsun mu? (npm install -g @openai/codex)", true))) return;
+      const r = deps.run("npm", ["install", "-g", "@openai/codex"], { interactive: true });
+      if (r.code !== 0) return io.log(warn("Kurulamadı. Elle kur: npm install -g @openai/codex"));
+    }
+    io.log("Codex'e giriş yapılıyor (ChatGPT hesabınla tarayıcıda; giriş bilgisi Codex'in kendi kaydında durur)...");
+    const r = deps.run("codex", ["login"], { interactive: true });
+    io.log(r.code === 0 ? ok("Codex girişi tamam") : warn("Codex girişi tamamlanamadı; sonra: codex login"));
+    io.log(color.dim("  Sadece bazı rolleri Codex yapmak için: flowloop models reviewer=codex  (ya da arayüzde Modeller)"));
   }
 }
 

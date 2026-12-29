@@ -9,7 +9,8 @@ import type { Logger } from "./log.js";
 import { MutantSandbox } from "./mutant.js";
 import { DEFAULT_FORBIDDEN_FLAGS, type PolicyContext } from "./policy.js";
 import { composeRules } from "./projectdocs.js";
-import { PACKAGE_ROOT, loadRoles, permissionsFor, render, type RoleName, type RoleSpec } from "./roles.js";
+import { PACKAGE_ROOT, ROLE_NAMES, loadRoles, permissionsFor, render, type RoleName, type RoleSpec } from "./roles.js";
+import type { Backend } from "./backend.js";
 import { SCOPE_REQUEST_FILE, describeScope, expandableRepos, resolveScope, takeScopeRequest, type ScopeRepo, type ScopeRequest } from "./scope.js";
 import { detectBaseBranch } from "./tech.js";
 import { expandServerNames, loadMcpServers } from "./usermcp.js";
@@ -191,8 +192,8 @@ async function commitScripts(nc: NoCode, c: { cfg: ReturnType<typeof loadConfig>
     return undefined;
   }
   ensureHookHelpers(c.root, wt);
-  const trailer = summary.backend === "cursor" ? CURSOR_CO_AUTHOR : "Co-Authored-By: Claude <noreply@anthropic.com>";
-  const msg = ["chore(db): elle çalıştırılacak script eklendi", "", ...rels.map((r) => `- ${r}`), ...(c.jira ? ["", `Jira: ${c.jira}`] : []), "", trailer].join("\n");
+  const trailer = coAuthor(summary.backends?.committer ?? summary.backend);
+  const msg = ["chore(db): elle çalıştırılacak script eklendi", "", ...rels.map((r) => `- ${r}`), ...(c.jira ? ["", `Jira: ${c.jira}`] : []), ...(trailer ? ["", trailer] : [])].join("\n");
   const steps = [git(["add", "--", ...rels], wt), git(["commit", "-q", "-m", msg], wt)];
   const failed = steps.find((s) => s.code !== 0);
   const chk = !failed && cfg.commands.commitCheck ? runConfigured(cfg.commands.commitCheck.replace(/\{\{base\}\}/g, baseSha), wt) : undefined;
@@ -285,9 +286,7 @@ export function provenance(s: RunSummary): string[] {
     .map((r) => `${r}: ${[...byRole.get(r)!].join(" + ")}`);
   const versions = toolVersions();
   return [
-    s.backend === "cursor"
-      ? `🤖 *Cursor ile hazırlandı* — flowloop ${versions.flowloop} (Cursor CLI)`
-      : `🤖 *Claude ile hazırlandı* — flowloop ${versions.flowloop} (Claude Agent SDK ${versions.sdk})`,
+    preparedBy(s, versions),
     `- *Modeller:* ${roles.length ? roles.join(" · ") : "bilinmiyor"}`,
     s.initiator ? `- *Başlatan:* ${s.initiator}` : "",
     s.noCode ? "- *Akış:* analist (kod değişikliği gerekmedi)" : `- *Akış:* analist → developer ⇄ reviewer (${s.iterations} tur) → committer`,
@@ -321,7 +320,9 @@ export interface RunOptions {
   dryRun?: boolean;
   agent: AgentRunner;
   /** Ajanları çalıştıran araç (Jira imzası ve rapor için) */
-  backend?: "claude" | "cursor";
+  backend?: Backend;
+  /** Rol başına araç (ör. reviewer Codex); yoksa hepsi `backend` */
+  backends?: Partial<Record<RoleName, Backend>>;
   log: Logger;
   confirm?: (question: string) => Promise<boolean>;
   /**
@@ -501,11 +502,31 @@ export function authHint(error: string | undefined): string {
   );
 }
 
+/** Commit'teki ortak yazar satırı: commit'i hazırlayan rolün aracı (Codex'in yerleşik bir satırı yok) */
+function coAuthor(b: string | undefined): string {
+  return b === "cursor" ? CURSOR_CO_AUTHOR : b === "codex" ? "" : "Co-Authored-By: Claude <noreply@anthropic.com>";
+}
+
+/** Jira imzası: hangi araç(lar)la hazırlandı */
+function preparedBy(s: Pick<RunSummary, "backend" | "backends">, v: { flowloop: string; sdk: string }): string {
+  const used = [...new Set(s.backends ? Object.values(s.backends) : [s.backend ?? "claude"])];
+  const name = { claude: "Claude", cursor: "Cursor", codex: "Codex" } as const;
+  const tool = { claude: `Claude Agent SDK ${v.sdk}`, cursor: "Cursor CLI", codex: "Codex CLI" } as const;
+  return `🤖 *${used.map((b) => name[b]).join(" + ")} ile hazırlandı* — flowloop ${v.flowloop} (${used.map((b) => tool[b]).join(", ")})`;
+}
+
+/** Rapordaki maliyet: Cursor ve Codex dolar bildirmez; karışık çalıştırmada dolar sadece Claude rollerinindir */
+export function costText(s: Pick<RunSummary, "backend" | "backends" | "totalCostUsd">): string {
+  const used = new Set(s.backends ? Object.values(s.backends) : [s.backend ?? "claude"]);
+  if (!used.has("claude")) return used.size === 1 && used.has("cursor") ? "Cursor aboneliği (maliyet bildirilmez)" : `${[...used].map((b) => (b === "cursor" ? "Cursor" : "Codex")).join(" + ")} (dolar maliyeti bildirilmez)`;
+  return `$${s.totalCostUsd.toFixed(2)}${used.size > 1 ? " (sadece Claude rolleri)" : ""}`;
+}
+
 export function limitFailMessage(limit: string, id: string, backend?: string): string {
   return (
-    `${backend === "cursor" ? "Cursor" : "Claude"} kullanım limiti doldu: ${limit}\n` +
+    `${backend === "cursor" ? "Cursor" : backend === "codex" ? "Codex" : "Claude"} kullanım limiti doldu: ${limit}\n` +
     `  İş kaybolmadı; çalışma kopyası ve kayıtlar duruyor. Limit sıfırlanınca kaldığı yerden devam et: flowloop resume ${id}\n` +
-    (backend === "cursor" ? "" : `  Beklemeden devam etmek için: flowloop resume ${id} --agent cursor`)
+    `  Beklemeden başka bir araçla devam etmek için: flowloop resume ${id} --agent ${backend === "claude" || !backend ? "cursor" : "claude"}`
   );
 }
 
@@ -572,7 +593,9 @@ export interface RunSummary {
   redTests?: string;
   /** İş kod değişikliği gerektirmiyor (plan böyle diyor): developer çalışmadı, adımlar elle yapılacak */
   noCode?: NoCode;
-  backend?: "claude" | "cursor";
+  backend?: Backend;
+  /** Rol başına araç (karışıksa) */
+  backends?: Partial<Record<RoleName, Backend>>;
   baseBranch?: string;
   baseRef?: string;
   branch?: string;
@@ -660,7 +683,7 @@ function makeCheckTools(sw: Stopwatch, checks: ScopedChecks, changed: () => stri
 /** Ajana kalan sınırlarını söyler: bütçe ve tur (ajan keşfini buna göre ayarlar) */
 export function limitsNote(role: RoleName, budgetUsd: number, iteration: number | undefined, maxIterations: number, backend?: string): string {
   const lines = [
-    backend === "cursor"
+    backend === "cursor" || backend === "codex"
       ? undefined
       : `- Bu çalışma için bütçen: $${budgetUsd.toFixed(2)}. Dolarsa durursun ve iş yarım kalır: gereksiz keşiften kaçın, ihtiyacın olanı oku.`,
     (role === "developer" || role === "reviewer") && iteration
@@ -960,7 +983,8 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   mergeRelated(cfg, root, opts.extraRelated);
   const home = opts.home ?? os.homedir();
   cfg.mcp.servers = expandServerNames(cfg.mcp.servers, root, home);
-  const roles = loadRoles(root, cfg, { home, backend: opts.backend });
+  const roles = loadRoles(root, cfg, { home, backend: opts.backend, backends: opts.backends });
+  const beOf = (r: RoleName): Backend => opts.backends?.[r] ?? opts.backend ?? "claude";
 
   const taskPath = path.resolve(root, opts.taskFile);
   if (!fs.existsSync(taskPath)) throw new FlowloopError(`Görev dosyası yok: ${opts.taskFile}`);
@@ -1009,6 +1033,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const who = [git(["config", "user.name"], root).stdout.trim(), git(["config", "user.email"], root).stdout.trim()].filter(Boolean);
   summary.initiator = who.length === 2 ? `${who[0]} <${who[1]}>` : who[0];
   summary.backend = opts.backend ?? "claude";
+  if (opts.backends && new Set(Object.values(opts.backends)).size > 1) summary.backends = { ...opts.backends };
   summary.taskKey = jira || slug;
   summary.taskHash = createHash("sha256").update(taskText).digest("hex").slice(0, 16);
   const jiraBase = cfg.jira.baseUrl || jiraBaseFromTask(taskText) || jiraBaseUrl(cfg);
@@ -1132,7 +1157,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   }
   const X = cfg.linkDirs; // git işlemlerinde hariç tutulacak symlink'ler
   ensureExcluded(root, X);
-  if (opts.backend === "cursor") ensureExcluded(root, [".cursor/hooks.json", ".cursor/cli.json"]); // flowloop'un geçici yetki dosyaları
+  if (ROLE_NAMES.some((r) => beOf(r) === "cursor")) ensureExcluded(root, [".cursor/hooks.json", ".cursor/cli.json"]); // flowloop'un geçici yetki dosyaları
   if (statusPorcelain(wt, X).length) fail("Kurulum izlenen dosyaları değiştirdi (ör. lock dosyası).");
 
   const { text: rulesText, docs } = composeRules(cfg, root, baseWt, home);
@@ -1147,8 +1172,8 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
   const checks = new ScopedChecks(cfg, wt, baseWt, opts.checkRunner);
   const changed = () => changedExisting(wt, X);
   const atBase = (fs_: string[]) => fs_.filter((f) => fs.existsSync(path.join(baseWt, f)));
-  const checkTools = opts.backend === "cursor" ? undefined : makeCheckTools(sw, checks, changed, atBase, cfg, () => void dropBuildArtifacts(wt, baseWt, X));
-  vars.checkTools = !!checkTools;
+  // flowloop'un kontrol araçları (run_tests…) Claude'a MCP ile verilir; Cursor ve Codex izinli kabuk komutlarını kullanır
+  const checkTools = makeCheckTools(sw, checks, changed, atBase, cfg, () => void dropBuildArtifacts(wt, baseWt, X));
 
   // ───────────── bağımlı repolar ─────────────
   const related: RelatedRepo[] = [];
@@ -1194,8 +1219,8 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       persona: role.persona,
       ruleset: role.ruleset,
       prompt:
-        taskMessage(taskText, jira, render(role.promptTemplate, { ...vars, ...extraVars })) +
-        limitsNote(role.name, budget, iteration, cfg.maxIterations, opts.backend) +
+        taskMessage(taskText, jira, render(role.promptTemplate, { ...vars, checkTools: beOf(role.name) === "claude", ...extraVars })) +
+        limitsNote(role.name, budget, iteration, cfg.maxIterations, beOf(role.name)) +
         (focus && summary.breakdown && (role.name === "developer" || role.name === "reviewer") ? focusNote(focus, summary.breakdown.tasks, role.name) : ""),
       cwd: wt,
       runRoot,
@@ -1207,7 +1232,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
       isolation: cfg.isolation,
       claudeMd: false,
       mutant: role.name === "reviewer" ? mutant : undefined,
-      checks: role.name === "developer" || role.name === "reviewer" ? checkTools : undefined,
+      checks: (role.name === "developer" || role.name === "reviewer") && beOf(role.name) === "claude" ? checkTools : undefined,
       extraMcpServers: cfg.mcp.roles.includes(role.name) ? userMcp : undefined,
       extraDirs: related.map((r) => r.s.wt),
       log,
@@ -1219,7 +1244,7 @@ export async function runTask(opts: RunOptions): Promise<RunSummary> {
     log.info(`  ${role.name}: $${res.costUsd.toFixed(2)}${res.sessionId ? ` · oturum: ${res.sessionId}` : ""}${res.denials.length ? ` · ${res.denials.length} reddedilen işlem` : ""}`);
     if (!res.ok && role.name === "review") return res; // review isteğe bağlı: işi durdurmaz
     if (!res.ok && res.budgetExceeded) fail(budgetMessage(cfg, phase, summary.totalCostUsd, role.name));
-    if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, summary.backend));
+    if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, beOf(role.name)));
     if (!res.ok) fail(`${role.name} hata ile bitti: ${res.error ?? "bilinmiyor"}${authHint(res.error)}`);
     saveSummary();
     return res;
@@ -1998,7 +2023,7 @@ async function commitAndDeliver(ctx: CommitCtx): Promise<RunSummary> {
   summary.commits = gitOk(["log", "--format=%h %s", `${baseSha}..HEAD`], wt).split("\n").filter(Boolean);
 
   // ilgili repolar: committer'ın yazdığı mesajla flowloop commit'ler (hook'lar çalışır)
-  const trailer = summary.backend === "cursor" ? CURSOR_CO_AUTHOR : "Co-Authored-By: Claude <noreply@anthropic.com>";
+  const trailer = coAuthor(summary.backends?.committer ?? summary.backend);
   for (const r of related.filter((x) => x.editable && x.hasChanges())) {
     const err = r.commit(path.join(ctx.runRoot ?? path.dirname(files.summary), `commit-msg-${r.name}.txt`), trailer, CONVENTIONAL);
     if (err) fail(err);
@@ -2080,6 +2105,9 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
   const summary = JSON.parse(readText(jsonPath)) as RunSummary;
   summary.warnings = summary.warnings ?? [];
   if (opts.backend) summary.backend = opts.backend;
+  // --agent verildiyse bütün roller onunla; yoksa ilk çalıştırmanın rol dağılımı
+  if (opts.backend) summary.backends = opts.backends && new Set(Object.values(opts.backends)).size > 1 ? { ...opts.backends } : undefined;
+  const beOf = (r: RoleName): Backend => summary.backends?.[r] ?? summary.backend ?? "claude";
   if (summary.status === "success") throw new FlowloopError("Bu çalıştırma zaten başarıyla bitmiş.");
   const sw = new Stopwatch((summary.timings ??= []));
   const t0 = Date.now();
@@ -2097,7 +2125,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     const recorded = summary.related?.find((x) => x.name === r.name);
     if (recorded && !recorded.edit.length) r.edit = [];
   }
-  const roles = loadRoles(root, cfg, { home, backend: opts.backend ?? summary.backend });
+  const roles = loadRoles(root, cfg, { home, backend: summary.backend, backends: summary.backends });
   const wt = path.join(runDir, "wt");
   const baseWt = path.join(runDir, "base");
   const runRoot = path.join(runDir, "run");
@@ -2111,7 +2139,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
 
   const X = cfg.linkDirs;
   ensureExcluded(root, X);
-  if (opts.backend === "cursor") ensureExcluded(root, [".cursor/hooks.json", ".cursor/cli.json"]); // flowloop'un geçici yetki dosyaları
+  if (ROLE_NAMES.some((r) => beOf(r) === "cursor")) ensureExcluded(root, [".cursor/hooks.json", ".cursor/cli.json"]); // flowloop'un geçici yetki dosyaları
   if (headSha(wt) !== baseSha) gitOk(["reset", "-q", "--soft", baseSha], wt); // yarım kalmış commit'leri geri al, dosyalar aynen kalır
   gitOk(["reset", "-q"], wt); // stage'i temizle
   const related = (summary.related ?? []).filter((r) => fs.existsSync(r.wt)).map((r) => RelatedRepo.fromSummary(r, opts.checkRunner));
@@ -2182,8 +2210,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
   summary.error = undefined;
   const changed = () => changedExisting(wt, X);
   const resumeChecks = new ScopedChecks(cfg, wt, baseWt, opts.checkRunner);
-  const checkTools = opts.backend === "cursor" || summary.backend === "cursor" ? undefined : makeCheckTools(sw, resumeChecks, changed, (l) => l.filter((f) => fs.existsSync(path.join(baseWt, f))), cfg, () => void dropBuildArtifacts(wt, baseWt, X));
-  vars.checkTools = !!checkTools;
+  const checkTools = makeCheckTools(sw, resumeChecks, changed, (l) => l.filter((f) => fs.existsSync(path.join(baseWt, f))), cfg, () => void dropBuildArtifacts(wt, baseWt, X));
   const mutant = cfg.mutation.enabled
     ? new MutantSandbox(wt, files.mutant, () => fillFiles(cfg.commands.testRelated, changed(), wt), X, cfg.mutation.testTimeoutSec, X.length ? "" : cfg.commands.install, cfg.mutation.maxRuns)
     : undefined;
@@ -2192,13 +2219,13 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     const res = await timedAgent(sw, role.name, summary.iterations, mutant, () => runWithBudget(agent, {
       role: role.name, persona: role.persona, ruleset: role.ruleset,
       prompt:
-        taskMessage(resumeTaskText, summary.jiraKey ?? "", render(role.promptTemplate, { ...vars, ...extraVars })) +
-        limitsNote(role.name, budget, summary.iterations, cfg.maxIterations, summary.backend) +
+        taskMessage(resumeTaskText, summary.jiraKey ?? "", render(role.promptTemplate, { ...vars, checkTools: beOf(role.name) === "claude", ...extraVars })) +
+        limitsNote(role.name, budget, summary.iterations, cfg.maxIterations, beOf(role.name)) +
         (focus && summary.breakdown && (role.name === "developer" || role.name === "reviewer") ? focusNote(focus, summary.breakdown.tasks, role.name) : ""),
       cwd: wt, runRoot, perms: role.perms, policy,
       model: role.model, effort: role.effort, budgetUsd: budget, isolation: cfg.isolation, claudeMd: false, log,
       mutant: role.name === "reviewer" ? mutant : undefined,
-      checks: role.name === "developer" || role.name === "reviewer" ? checkTools : undefined,
+      checks: (role.name === "developer" || role.name === "reviewer") && beOf(role.name) === "claude" ? checkTools : undefined,
       extraMcpServers: cfg.mcp.roles.includes(role.name) && Object.keys(userMcp).length ? userMcp : undefined,
       extraDirs: related.map((r) => r.s.wt),
     }, { extendBudget: opts.extendBudget, totalSpentBefore: summary.totalCostUsd, onExtend: (x) => raiseBudget(cfg, phase, x) }));
@@ -2208,7 +2235,7 @@ export async function resumeRun(opts: RunOptions & { resume: string }): Promise<
     log.info(`  ${role.name}: $${res.costUsd.toFixed(2)}${res.denials.length ? ` · ${res.denials.length} reddedilen işlem` : ""}`);
     if (!res.ok && role.name === "review") return res; // review isteğe bağlı: işi durdurmaz
     if (!res.ok && res.budgetExceeded) fail(budgetMessage(cfg, phase, summary.totalCostUsd, role.name));
-    if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, summary.backend));
+    if (!res.ok && res.limitReached) fail(limitFailMessage(res.limitReached, summary.id, beOf(role.name)));
     if (!res.ok) fail(`${role.name} hata ile bitti: ${res.error ?? "bilinmiyor"}${authHint(res.error)}`);
     saveSummary();
     return res;

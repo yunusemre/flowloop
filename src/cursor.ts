@@ -61,22 +61,8 @@ export class CursorAgentRunner implements AgentRunner {
     const denialsFile = path.join(ctlDir, `${req.role}-denials.ndjson`);
     fs.rmSync(denialsFile, { force: true });
 
-    let perms = req.perms;
-    let prompt = req.prompt;
-    if (req.mutant) {
-      // MCP yerine kabuk komutu: run klasöründeki küçük betik, flowloop'un mutasyon kum havuzunu çağırır
-      const m = req.mutant;
-      const ctxFile = path.join(ctlDir, "mutant.json");
-      const ctx: MutantContext = { repoRoot: m.repoRoot, dir: m.dir, testCmd: m.testCmd(), linkDirs: m.linkDirs, timeoutSec: m.timeoutSec, installCmd: m.installCmd, maxRuns: m.maxRuns };
-      fs.writeFileSync(ctxFile, JSON.stringify(ctx));
-      // Windows'ta da Git Bash ile çalışır; yollar düz bölüyle yazılır
-      const script = slashPath(path.join(ctlDir, "mutant"));
-      fs.writeFileSync(script, `#!/bin/sh\nexec "${slashPath(process.execPath)}" "${slashPath(path.join(PACKAGE_ROOT, "dist", "src", "cli.js"))}" __mutant "$1" "${slashPath(ctxFile)}"\n`, { mode: 0o755 });
-      perms = { ...perms, bash: [...perms.bash, `${script} reset`, `${script} test`] };
-      prompt +=
-        `\n\nNOT (bu ortam): \`mutant_reset\` ve \`mutant_test\` araçları kabuk komutu olarak verilmiştir:\n` +
-        `- mutant_reset → \`${script} reset\`\n- mutant_test  → \`${script} test\``;
-    }
+    const { perms, prompt: withMutant } = shellMutant(req, ctlDir);
+    let prompt = withMutant;
 
     if (req.role === "committer") {
       // Claude Code bu satırı kendisi ekler; Cursor'da açıkça istenir (işi kimin yaptığı görünsün)
@@ -163,6 +149,28 @@ export class CursorAgentRunner implements AgentRunner {
   }
 }
 
+/**
+ * MCP yerine kabuk komutu (Cursor, Codex): run klasöründeki küçük betik flowloop'un mutasyon kum havuzunu çağırır;
+ * rolün izinli komutlarına eklenir ve ajana nasıl çağıracağı söylenir.
+ */
+export function shellMutant(req: AgentRequest, ctlDir: string): { perms: RolePermissions; prompt: string } {
+  if (!req.mutant) return { perms: req.perms, prompt: req.prompt };
+  const m = req.mutant;
+  const ctxFile = path.join(ctlDir, "mutant.json");
+  const ctx: MutantContext = { repoRoot: m.repoRoot, dir: m.dir, testCmd: m.testCmd(), linkDirs: m.linkDirs, timeoutSec: m.timeoutSec, installCmd: m.installCmd, maxRuns: m.maxRuns };
+  fs.writeFileSync(ctxFile, JSON.stringify(ctx));
+  // Windows'ta da Git Bash ile çalışır; yollar düz bölüyle yazılır
+  const script = slashPath(path.join(ctlDir, "mutant"));
+  fs.writeFileSync(script, `#!/bin/sh\nexec "${slashPath(process.execPath)}" "${slashPath(path.join(PACKAGE_ROOT, "dist", "src", "cli.js"))}" __mutant "$1" "${slashPath(ctxFile)}"\n`, { mode: 0o755 });
+  return {
+    perms: { ...req.perms, bash: [...req.perms.bash, `${script} reset`, `${script} test`] },
+    prompt:
+      req.prompt +
+      `\n\nNOT (bu ortam): \`mutant_reset\` ve \`mutant_test\` araçları kabuk komutu olarak verilmiştir:\n` +
+      `- mutant_reset → \`${script} reset\`\n- mutant_test  → \`${script} test\``,
+  };
+}
+
 /** Hook dosyalarını yazar; dönen fonksiyon önceki hâli geri yükler. */
 export function installHookFiles(wt: string, hookCtxFile: string, extraRoots: string | string[]): () => void {
   const roots = Array.isArray(extraRoots) ? extraRoots : [extraRoots];
@@ -231,15 +239,17 @@ function describeToolCall(tc: unknown): string {
   return `${kind.replace(/ToolCall$/, "")}${detail ? ": " + String(detail).slice(0, 120) : ""}`;
 }
 
-function runStreaming(
+/** CLI'yi çalıştırır, stdout'taki JSON satırlarını olay olarak verir (Cursor ve Codex) */
+export function runStreaming(
   bin: string,
   args: string[],
   cwd: string,
   timeoutMs: number,
   onEvent: (ev: Record<string, unknown> & { type?: string; subtype?: string }) => void,
+  allowEnv: Record<string, string | undefined> = { CURSOR_API_KEY: process.env.CURSOR_API_KEY },
 ): Promise<{ code: number; stderr: string; timedOut: boolean }> {
   return new Promise((resolve) => {
-    const env = scrubEnv({ ...process.env, PATH: loginPath() ?? process.env.PATH }, { CURSOR_API_KEY: process.env.CURSOR_API_KEY });
+    const env = scrubEnv({ ...process.env, PATH: loginPath() ?? process.env.PATH }, allowEnv);
     const child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let buf = "";
     let stderr = "";

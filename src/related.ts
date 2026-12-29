@@ -202,7 +202,7 @@ export class RelatedRepo {
     const msg = readText(messageFile).trim();
     const subject = msg.split("\n")[0];
     if (!conventional.test(subject)) return `${this.name}: commit mesajı Conventional Commits'e uymuyor: ${subject}`;
-    const full = msg.includes(trailer) ? msg : `${msg}\n\n${trailer}`;
+    const full = !trailer || msg.includes(trailer) ? msg : `${msg}\n\n${trailer}`;
     const tmp = `${messageFile}.final`;
     fs.writeFileSync(tmp, full + "\n");
     const ex = this.s.linkDirs.filter((d) => git(["check-ignore", "-q", d], this.s.wt).code !== 0);

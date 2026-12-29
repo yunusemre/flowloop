@@ -6,6 +6,13 @@ Sürümler [Semantic Versioning](https://semver.org/lang/tr/) kuralına göre nu
 - **MINOR** (1.x.0): yeni özellik; mevcut ayarlar ve komutlar aynen çalışır.
 - **MAJOR** (x.0.0): uyumsuz değişiklik; gerekenler burada yazılır (çoğunlukla `kgflow init --force` yeterlidir).
 
+## 1.22.0 — yayınlanmadı
+
+### Yeni
+- **Codex desteği ve rol başına araç.** Ajanlar artık OpenAI Codex CLI ile de çalışır (ChatGPT hesabı ya da OpenAI API anahtarı) ve her rol ayrı bir araçla çalışabilir: ör. kodu Claude yazar, reviewer Codex olur. Seçim: `flowloop models reviewer=codex` (ya da `codex:<model>`, `cursor:<model>`), arayüzde **Modeller** penceresi ya da projede `roles.<rol>.agent`. `--agent codex` bütün rolleri Codex yapar.
+- Codex'te de yetkiler kodla zorlanır: her kabuk komutu ve dosya değişikliğinden önce flowloop'un politikası karar verir (`PreToolUse` hook'u, bu çağrıya özel; çalışma kopyasına dosya yazılmaz). Salt okuyan komutlar (`cat`, `rg`, `sed -n` …) gizli dosyalar dahil yol yol denetlenir; klasörde `rg` araması git'teki gizli dosyaları okuyacaksa `-g '!desen'` istenir. `apply_patch` yamasındaki her dosya yazma yetkisiyle karşılaştırılır. Kullanıcının `~/.codex/config.toml`'u yüklenmez; web araması ve alt ajanlar kapalı. Codex dolar bildirmediği için token sayısı yazılır, rol başına süre sınırı uygulanır (`codex.timeoutMin`).
+- `flowloop setup` Codex'i kurup giriş yaptırabilir; `flowloop check` rol başına aracı ve Codex girişini gösterir. Jira imzası ve rapor karışık çalıştırmada araçları birlikte yazar ("Claude + Codex ile hazırlandı"); dolar maliyeti sadece Claude rollerinindir.
+
 ## 1.21.1 — 2026-12-29
 
 ### Düzeltildi

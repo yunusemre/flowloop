@@ -1805,3 +1805,26 @@ test("bütün projeler için seçilen modeller rollere gider; projedeki rol ayar
   assert.equal(s!.status, "success");
   assert.deepEqual(agent.calls.map((c) => [c.role, c.model]), [["analist", "genel-m"], ["developer", "dev-m"], ["reviewer", "proje-m"], ["committer", "genel-m"]]);
 });
+
+test("rol başına araç: reviewer Codex iken kontrol araçları (MCP) verilmez, prompt kabuk komutunu söyler; rapor ve Jira imzası iki aracı yazar", async () => {
+  const root = makeRepo();
+  const reqs: AgentRequest[] = [];
+  const inner = new FakeAgent({ ...good });
+  const agent: AgentRunner = { run: (req) => (reqs.push(req), inner.run(req)) };
+  const s = await runTask({
+    root, taskFile: ".flowloop/tasks/ekspres.md", agent, log: silentLogger(), noFetch: true,
+    home: fs.mkdtempSync(path.join(os.tmpdir(), "flowloop-emptyhome-")),
+    backend: "claude", backends: { analist: "claude", developer: "claude", reviewer: "codex", review: "codex", committer: "claude" },
+  });
+  assert.equal(s.status, "success");
+  const dev = reqs.find((r) => r.role === "developer")!;
+  const rev = reqs.find((r) => r.role === "reviewer")!;
+  assert.ok(dev.checks, "Claude developer'a kontrol araçları verilir");
+  assert.equal(rev.checks, undefined, "Codex reviewer'a MCP kontrol aracı verilmez");
+  assert.doesNotMatch(rev.prompt, /`run_tests`/);
+  assert.match(dev.prompt, /`run_tests`/);
+  assert.doesNotMatch(rev.prompt, /Bu çalışma için bütçen/, "Codex dolar bütçesi bildirmez");
+  assert.deepEqual(s.backends, { analist: "claude", developer: "claude", reviewer: "codex", review: "codex", committer: "claude" });
+  const runJson = JSON.parse(fs.readFileSync(path.join(s.runDir!, "run.json"), "utf8"));
+  assert.equal(runJson.backends.reviewer, "codex", "sürdürmede aynı dağılım kullanılsın");
+});

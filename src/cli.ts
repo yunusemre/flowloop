@@ -5,7 +5,9 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { SdkAgentRunner, type AgentRunner, type BudgetRequest } from "./agent.js";
-import { BackendError, chooseBackend, createRunner, type Backend } from "./backend.js";
+import { costText } from "./orchestrator.js";
+import type { RoleName } from "./roles.js";
+import { BACKEND_LABEL, BackendError, backendsFor, chooseBackend, codexLoggedIn, createRunner, findCodexBin, reportsCost, type Backend } from "./backend.js";
 import type { MutantContext } from "./cursor.js";
 import { MutantSandbox } from "./mutant.js";
 import { RelatedRepo } from "./related.js";
@@ -251,12 +253,12 @@ function guessBranchPattern(root: string): string {
 const termSay: Say = { info: (m) => console.log(color.dim(m)), ok: (m) => console.log(color.green(`✓ ${m}`)), warn: (m) => console.log(color.yellow(`  ! ${m}`)) };
 const ensureJiraTask = (root: string, key: string, refresh = false, baseOverride?: string) => ensureJiraTaskFor(root, key, termSay, refresh, baseOverride);
 
-/** Claude ya da Cursor: ayara, --agent'a ve erişime göre seçer */
-function pickRunner(root: string, override: string | undefined, dryRun = false): { runner: AgentRunner; backend: Backend } {
-  if (override && !["auto", "claude", "cursor"].includes(override)) throw new FlowloopError(`--agent claude | cursor | auto olmalı (verilen: ${override})`);
+/** Claude, Cursor ya da Codex (rol başına da): ayara, --agent'a ve erişime göre seçer */
+function pickRunner(root: string, override: string | undefined, dryRun = false): { runner: AgentRunner; backend: Backend; backends?: Partial<Record<RoleName, Backend>> } {
+  if (override && !["auto", "claude", "cursor", "codex"].includes(override)) throw new FlowloopError(`--agent claude | cursor | codex | auto olmalı (verilen: ${override})`);
   try {
     const r = createRunner(loadConfig(root), override);
-    console.log(color.dim(`Ajan: ${r.backend === "cursor" ? "Cursor CLI" : "Claude (Agent SDK)"} — ${r.reason}`));
+    console.log(color.dim(`Ajan: ${BACKEND_LABEL[r.backend]} — ${r.reason}`));
     return r;
   } catch (e) {
     if (dryRun && e instanceof BackendError) return { runner: new SdkAgentRunner(), backend: "claude" };
@@ -506,7 +508,7 @@ async function cmdReview(root: string, args: string[]): Promise<number> {
   const show = (fs_: Finding[]) => console.log("\n" + redact(reportMarkdown(fs_)));
   const tty = process.stdin.isTTY;
   const res = await reviewPr({
-    root, ref, agent: r.runner, backend: r.backend, log: consoleLogger(values.verbose), effort: values.effort as Effort | undefined,
+    root, ref, agent: r.runner, backend: r.backends?.review ?? r.backend, log: consoleLogger(values.verbose), effort: values.effort as Effort | undefined,
     extendBudget: tty ? extendBudgetPrompt : undefined,
     choose: async (_pr, findings) => {
       show(findings);
@@ -521,7 +523,7 @@ async function cmdReview(root: string, args: string[]): Promise<number> {
       }
     },
   });
-  console.log(color.dim(`\n${res.findings.length} bulgu · ${res.posted} yorum yazıldı · ${r.backend === "cursor" ? "Cursor aboneliği" : `$${res.costUsd.toFixed(2)}`}`));
+  console.log(color.dim(`\n${res.findings.length} bulgu · ${res.posted} yorum yazıldı · ${reportsCost(r.backends?.review ?? r.backend) ? `$${res.costUsd.toFixed(2)}` : "abonelik (maliyet bildirilmez)"}`));
   return 0;
 }
 
@@ -618,6 +620,7 @@ async function cmdRun(root: string, args: string[], mode: { workspace?: boolean 
       dryRun: values["dry-run"],
       agent: r.runner,
       backend: r.backend,
+      backends: r.backends,
       log,
       confirm,
       reviewPlan,
@@ -643,6 +646,7 @@ async function cmdRun(root: string, args: string[], mode: { workspace?: boolean 
     dryRun: values["dry-run"],
     agent: r.runner,
     backend: r.backend,
+    backends: r.backends,
     log,
     confirm,
     reviewPlan,
@@ -663,7 +667,7 @@ async function cmdRun(root: string, args: string[], mode: { workspace?: boolean 
 
 /** flowloop models: bütün projelerde geçerli modelleri gösterir ya da değiştirir (rol=model …) */
 function cmdModels(args: string[]): number {
-  const usage = "Kullanım: flowloop models [genel=<model>] [analist=<model>] [developer=<model>] [reviewer=<model>] [review=<model>] [committer=<model>]  (boş değer siler, ör. developer=) | flowloop models --reset";
+  const usage = "Kullanım: flowloop models [genel=<model>] [analist=<model>] [developer=<model>] [reviewer=<model>] [review=<model>] [committer=<model>]  (boş değer siler, ör. developer=) | flowloop models --reset\nAraç da seçilir: reviewer=codex (Codex'in varsayılan modeli) · reviewer=codex:<model> · cursor:<model>; sadece model adı Claude demektir.";
   const label = (k: string) => (k === "default" ? "genel" : k);
   let models: ModelPrefs = { ...(readUserConfig().models ?? {}) };
   if (args.includes("--reset")) models = {};
@@ -678,7 +682,7 @@ function cmdModels(args: string[]): number {
     console.log(color.green("✓ Kaydedildi; bir sonraki çalıştırmada geçerli olur."));
   }
   const now = readUserConfig().models ?? {};
-  console.log("Bütün projelerde geçerli modeller (Claude):");
+  console.log("Bütün projelerde geçerli modeller (araç belirtilmemişse Claude):");
   for (const k of MODEL_KEYS) console.log(`  ${label(k).padEnd(10)} ${now[k] ?? color.dim(k === "default" ? "Claude Code varsayılanı" : k === "review" ? `${REVIEW_MODEL} (varsayılan)` : "genel ile aynı")}`);
   console.log(color.dim(`Örnek modeller: ${MODEL_SUGGESTIONS.join(", ")}\nProjenin flowloop.yaml'ında model varsa o önceliklidir (flowloop check gösterir). ${usage}`));
   return 0;
@@ -725,6 +729,7 @@ async function runInWorkspace(dir: string, inputs: string[], values: Record<stri
     noPush: values["no-push"] === true,
     agent: r.runner,
     backend: r.backend,
+    backends: r.backends,
     log,
     reviewPlan: tty ? reviewPlanPrompt : undefined,
     answerQuestions: tty ? answerQuestionsPrompt : undefined,
@@ -743,7 +748,7 @@ function printDone(root: string, s: RunSummary, log: ReturnType<typeof consoleLo
   if (s.noCode) {
     console.log(`
   ${s.noCode.files?.length ? `Uygulama kodu değişmedi; script repoya eklendi (flowloop çalıştırmadı):\n${s.noCode.files.map((f) => `    ${f}`).join("\n")}\n  Branch  : ${s.branch}${s.pushed ? " (push edildi)" : ` (push edilmedi → git push -u origin ${s.branch})`}${s.prUrl ? `\n  PR aç   : ${s.prUrl}` : ""}` : "Kod değişikliği gerekmedi; branch ve commit yok."}${s.noCode.reason ? `\n  Neden   : ${s.noCode.reason}` : ""}
-  Maliyet : ${s.backend === "cursor" ? "Cursor aboneliği (maliyet bildirilmez)" : "$" + s.totalCostUsd.toFixed(2)}
+  Maliyet : ${costText(s)}
   Kayıt   : ${path.join(s.runDir!, "run.json")}${s.jiraCommentUrl ? `\n  Jira    : ${s.jiraCommentUrl}` : ""}`);
     if (s.noCode.manual.length) console.log(color.bold("\n  Elle yapılacaklar:") + "\n" + s.noCode.manual.map((t) => `    [ ] ${t.replace(/\n/g, "\n        ")}`).join("\n"));
     if (s.handoff) console.log(`\n  Devir paketi${s.noCode.scripts?.length ? " (script'ler içinde)" : ""}: ${s.handoff}`);
@@ -753,7 +758,7 @@ function printDone(root: string, s: RunSummary, log: ReturnType<typeof consoleLo
   for (const c of s.commits) console.log(`  ${c}`);
   console.log(`
   Branch  : ${s.branch}
-  Maliyet : ${s.backend === "cursor" ? "Cursor aboneliği (maliyet bildirilmez)" : "$" + s.totalCostUsd.toFixed(2)} · ${s.iterations} tur · ${s.denials.length} reddedilen işlem
+  Maliyet : ${costText(s)} · ${s.iterations} tur · ${s.denials.length} reddedilen işlem
   Kayıt   : ${path.join(s.runDir!, "run.json")}
 
   Push    : ${s.pushed ? `origin/${s.branch} ✓` : `yapılmadı → git push -u origin ${s.branch}`}${s.prUrl ? `\n  PR aç   : ${s.prUrl}` : ""}${s.jiraCommentUrl ? `\n  Jira    : ${s.jiraCommentUrl}` : ""}
@@ -892,11 +897,19 @@ async function main(): Promise<number> {
       cfg.mcp.servers = expandServerNames(cfg.mcp.servers, root);
       console.log(color.green(`✓ ${CONFIG_FILE} geçerli`) + color.dim(`  (stack: ${cfg.stack}, izolasyon: ${cfg.isolation ? "açık" : "KAPALI"})`));
       if (cfg.tech.trim()) console.log(color.dim(cfg.tech.trim()));
-      let backend: string | undefined;
+      let backend: Backend | undefined;
+      let backends: Record<RoleName, Backend> | undefined;
       try {
         const b = chooseBackend(cfg);
         backend = b.backend;
-        console.log(`  ajan     : ${b.backend === "cursor" ? `Cursor CLI (${b.cursorBin})` : "Claude (Agent SDK)"} — ${b.reason}`);
+        backends = backendsFor(cfg, b.backend);
+        console.log(`  ajan     : ${b.backend === "cursor" ? `Cursor CLI (${b.cursorBin})` : BACKEND_LABEL[b.backend]} — ${b.reason}`);
+        const other = Object.entries(backends).filter(([, v]) => v !== b.backend);
+        if (other.length) console.log(`  rol başına: ${other.map(([k, v]) => `${k} → ${BACKEND_LABEL[v]}`).join(", ")}`);
+        if (Object.values(backends).includes("codex")) {
+          const bin = findCodexBin(cfg.codex.bin);
+          console.log(bin ? `  codex    : ${bin}${codexLoggedIn() ? "" : color.yellow(" — giriş yok: codex login")}` : color.yellow("  codex    : bulunamadı — npm i -g @openai/codex, sonra codex login"));
+        }
       } catch (e) {
         console.log(color.yellow(`  ajan     : ${(e as Error).message}`));
       }
@@ -907,9 +920,10 @@ async function main(): Promise<number> {
         console.log(`  ilgili   : ${r.name} → ${p} · ${r.edit.length ? `değiştirilebilir: ${r.edit.join(", ")}` : "sadece okunur"}${gitRepo ? ` · test: ${st.commands.testRelated || "—"} (${st.source})` : " · git değil (ortak klasör)"}`);
       }
       await printStatus(systemDeps(jiraBaseUrl(cfg)), { log: console.log });
-      const roles = loadRoles(root, cfg, { backend });
+      const roles = loadRoles(root, cfg, { backend, backends });
       for (const r of Object.values(roles)) {
-        console.log(`\n${color.bold(r.name)} ${color.dim(`(${r.source}, model: ${r.model ? `${r.model} — ${modelFor(cfg, r.name, { backend }).from}` : "varsayılan"})`)}`);
+        const rb = backends?.[r.name] ?? backend;
+        console.log(`\n${color.bold(r.name)} ${color.dim(`(${r.source}${rb && rb !== backend ? `, araç: ${BACKEND_LABEL[rb]}` : ""}, model: ${r.model ? `${r.model} — ${modelFor(cfg, r.name, { backend: rb }).from}` : "varsayılan"})`)}`);
         console.log(`  araçlar  : ${r.perms.tools.join(", ")}`);
         console.log(`  yazabilir: ${r.perms.edit.join(", ") || "—"}`);
         console.log(`  bash     : ${r.perms.bash.join(" | ") || "—"}`);
@@ -968,7 +982,7 @@ async function main(): Promise<number> {
       const agentOpt = ai < 0 ? undefined : rest[ai].includes("=") ? rest[ai].split("=")[1] : rest[ai + 1];
       const r = pickRunner(root, agentOpt);
       const s = await resumeRun({
-        root, resume: id, taskFile: "", agent: r.runner, backend: r.backend, log, noPush: rest.includes("--no-push"),
+        root, resume: id, taskFile: "", agent: r.runner, backend: r.backend, backends: r.backends, log, noPush: rest.includes("--no-push"),
         reviewChanges: !mapLegacyFlags(rest).includes("--skip-review") && process.stdin.isTTY ? reviewChangesPrompt : undefined,
         triage: !mapLegacyFlags(rest).includes("--skip-review") && process.stdin.isTTY ? triagePrompt : undefined,
         answerQuestions: process.stdin.isTTY ? answerQuestionsPrompt : undefined,

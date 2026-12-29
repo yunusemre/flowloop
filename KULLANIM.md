@@ -20,7 +20,7 @@ flowloop bir geliştirme görevini beş rollü bir AI ekibine yaptırır ve sonu
 ## Bölümler
 
 - **Başlangıç:** [1. Gereksinimler](#1-gereksinimler) · [2. Kurulum](#2-kurulum) · [3. Hesap bilgileri](#3-hesap-bilgileri-flowloop-setup) · [4. Bir projeye eklemek](#4-bir-projeye-eklemek-proje-başına-bir-kez) · [5. Baştan sona ilk görev](#5-baştan-sona-ilk-görev)
-- **Kullanım:** [6. Günlük kullanım](#6-günlük-kullanım) · [7. Workspace](#7-workspace-proje-seçmeden-çalışmak) · [8. Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler) · [9. Claude yerine Cursor](#9-claude-yerine-cursor) · [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui)
+- **Kullanım:** [6. Günlük kullanım](#6-günlük-kullanım) · [7. Workspace](#7-workspace-proje-seçmeden-çalışmak) · [8. Birbirine bağımlı projeler](#8-birbirine-bağımlı-projeler) · [9. Claude yerine Cursor ya da Codex](#9-claude-yerine-cursor-ya-da-codex-rol-başına-araç) · [10. Sohbet arayüzü](#10-sohbet-arayüzü-flowloop-ui)
 - **Başvuru:** [11. Diğer komutlar](#11-diğer-komutlar) · [12. Ayarlar](#12-ayarlar-flowloopflowloopyaml) · [13. Sorun giderme](#13-sorun-giderme) · [14. Güvenlik ve veri](#14-güvenlik-ve-veri) · [15. Dosyalar ve kaldırma](#15-dosyalar-ve-kaldırma) · [16. Sık sorulanlar](#16-sık-sorulanlar) · [17. kgflow'dan geçiş](#17-kgflowdan-geçiş)
 
 ## Nasıl çalışır
@@ -829,37 +829,61 @@ Geliştirme sırasında developer kapsam dışında bir değişikliğin gerekti�
 
 Kapsam kararı bir geliştirme turu sayılmaz; bir çalıştırmada en fazla 3 talep değerlendirilir (daha fazlası görevin bölünmesi gerektiğine işarettir). Etkileşimsiz çalıştırmada talep gelirse çalıştırma durur; yetki hiçbir zaman ajanın isteğiyle kendiliğinden açılmaz. Talepler ve verilen kararlar `run/scope-requests.md` ve `run.json` içinde saklanır.
 
-## 9. Claude yerine Cursor
+## 9. Claude yerine Cursor ya da Codex, rol başına araç
 
-Claude erişimi yoksa flowloop ajanları **Cursor CLI** ile çalıştırır. Seçim otomatiktir:
+Ajanlar üç araçla çalışabilir: **Claude** (Agent SDK), **Cursor CLI** ve **OpenAI Codex CLI** (ChatGPT hesabı ya da OpenAI API anahtarı). Bütün roller aynı araçla çalışabileceği gibi **her rol ayrı bir araçla** da çalışabilir; örneğin kodu Claude yazsın, reviewer Codex olsun. Yazanla inceleyenin farklı modeller olması hataları daha erken yakalar.
 
 | `agent` ayarı | Davranış |
 |---|---|
-| `auto` (varsayılan) | Claude girişi ya da `ANTHROPIC_API_KEY` varsa Claude, yoksa Cursor |
-| `claude` | Her zaman Claude |
-| `cursor` | Her zaman Cursor |
+| `auto` (varsayılan) | Claude girişi ya da `ANTHROPIC_API_KEY` varsa Claude, yoksa Cursor, o da yoksa Codex |
+| `claude` / `cursor` / `codex` | Her zaman o araç |
 
-Tek seferlik seçim için `flowloop run PROJ-1234 --agent cursor` kullanılır. Hangisinin seçileceğini `flowloop check` gösterir; çalıştırma başında da ekrana yazılır.
-
-Cursor CLI kurulumu:
+**Rol başına araç.** Bütün projeler için en kolayı model ayarıdır: modelin önüne aracı yaz.
 
 ```bash
-curl https://cursor.com/install -fsS | bash
-cursor-agent login
+flowloop models reviewer=codex                 # reviewer Codex'in varsayılan modeliyle
+flowloop models review=codex:gpt-5.5-codex     # dil bazlı review belirli bir Codex modeliyle
+flowloop models genel=codex developer=claude-sonnet-5-6   # her şey Codex, kodu Claude yazsın
 ```
 
-Cursor ile de aynı kurallar geçerlidir. Rol yetkileri yine kodla zorlanır: flowloop çalışma kopyasına geçici bir `.cursor/hooks.json` yazar ve Cursor her komuttan ve her dosya işleminden önce flowloop'a sorar. Hook çalışmazsa işlem engellenir. Hook'ların hiç çalışmadığı fark edilirse o rolün sonucu kabul edilmez. Çalıştırma bitince bu dosyalar silinir; projenin kendi `.cursor/` dosyaları olduğu gibi geri konur.
+Arayüzde **Modeller** penceresine de aynı şekilde yazılır (`codex`, `codex:<model>`, `cursor:<model>`); sadece model adı Claude demektir. Tek bir projede: `flowloop.yaml` → `roles: { reviewer: { agent: codex, model: gpt-5.5-codex } }`.
 
-Claude ile arasındaki farklar:
+Bir rolün aracı şu sırayla bulunur: `--agent` (bütün rolleri değiştirir) → projede `roles.<rol>.agent` → `flowloop models` ile o role yazılan araç → projenin `agent`'ı (`auto` değilse) → `flowloop models genel=…` → otomatik seçim. Hangi rolün hangi araçla çalışacağını `flowloop check` gösterir; çalıştırma başında da yazılır. Sürdürmede (`flowloop resume`) aynı dağılım kullanılır.
 
-| | Claude | Cursor |
-|---|---|---|
-| Maliyet | Dolar olarak raporlanır, `budgets` ile sınırlanır | Cursor aboneliğinden düşer; rol başına süre sınırı (`cursor.timeoutMin`, varsayılan 30 dk) |
-| Model | `model` / `roles.<rol>.model` | `cursor.model` ya da `roles.<rol>.model` (`cursor-agent --list-models`) |
-| Kod hafızası (MCP) | Açılır (salt okuma) | Açılmaz |
-| Mutasyon testi | Araç olarak | Kabuk komutu olarak (reviewer'a otomatik anlatılır) |
-| Commit imzası | `Co-Authored-By: Claude` | `Co-Authored-By: Cursor Agent` |
-| Jira imzası | "Claude ile hazırlandı" | "Cursor ile hazırlandı" |
+Tek seferlik seçim: `flowloop run PROJ-1234 --agent cursor` (ya da `codex`).
+
+**Kurulum:**
+
+```bash
+# Cursor
+curl https://cursor.com/install -fsS | bash
+cursor-agent login
+
+# Codex
+npm install -g @openai/codex
+codex login          # ChatGPT hesabıyla; ya da OPENAI_API_KEY
+```
+
+`flowloop setup` ikisini de kurup giriş yaptırabilir.
+
+**Yetkiler her araçta kodla zorlanır.** Her komuttan ve dosya işleminden önce flowloop'un politikası karar verir; hook çalışmazsa işlem engellenir, hook'ların hiç çalışmadığı fark edilirse o rolün sonucu kabul edilmez.
+
+- **Cursor:** flowloop çalışma kopyasına geçici bir `.cursor/hooks.json` yazar; çalıştırma bitince silinir, projenin kendi `.cursor/` dosyaları geri konur.
+- **Codex:** hook bu çağrıya özel verilir (`PreToolUse`); çalışma kopyasına dosya yazılmaz. Senin `~/.codex/config.toml`'un (MCP sunucuları, onay ayarları) yüklenmez, sadece girişin kullanılır. Web araması ve alt ajanlar kapalıdır. Codex'te ayrı okuma aracı olmadığı için dosyalar kabukla okunur; `cat`, `head`, `tail`, `sed -n 'A,Bp'`, `rg`, `grep`, `ls`, `find` gibi salt okuyan komutlar rolün okuma yetkisiyle (gizli dosyalar dahil) yol yol denetlenir. Dosya değişiklikleri `apply_patch` yamasından okunur; dosya silinemez (Claude'daki gibi içerik boşaltılır). Codex'in kendi kum havuzu da ek koruma olarak açıktır (`codex.sandbox: workspace-write`, ağ açık: `codex.network`).
+
+Claude ile farklar:
+
+| | Claude | Cursor | Codex |
+|---|---|---|---|
+| Maliyet | Dolar olarak raporlanır, `budgets` ile sınırlanır | Cursor aboneliğinden düşer; rol başına süre sınırı (`cursor.timeoutMin`, 30 dk) | Dolar bildirmez; kullanılan token sayısı yazılır; rol başına süre sınırı (`codex.timeoutMin`, 30 dk) |
+| Model | `model` / `roles.<rol>.model` / `flowloop models` | `cursor.model`, `roles.<rol>.model`, `cursor:<model>` | `codex.model`, `roles.<rol>.model`, `codex:<model>` |
+| Kontrol araçları (`run_tests`, `typecheck`, `lint`) | Araç olarak | İzinli kabuk komutları | İzinli kabuk komutları |
+| Kod hafızası (MCP) | Açılır (salt okuma) | Açılmaz | Açılmaz |
+| Mutasyon testi | Araç olarak | Kabuk komutu olarak (reviewer'a otomatik anlatılır) | Kabuk komutu olarak |
+| Commit imzası | `Co-Authored-By: Claude` | `Co-Authored-By: Cursor Agent` | yok |
+| Jira imzası | "Claude ile hazırlandı" | "Cursor ile hazırlandı" | "Codex ile hazırlandı"; karışıksa ör. "Claude + Codex ile hazırlandı" |
+
+Karışık çalıştırmada raporlanan dolar maliyeti sadece Claude rollerinindir.
 
 ## 10. Sohbet arayüzü (`flowloop ui`)
 
@@ -1077,6 +1101,8 @@ Bir rolün modeli şu sırayla bulunur; ilk dolu olan kullanılır:
 3. `flowloop models` ile o role verilen model
 4. `flowloop models` ile verilen genel model
 5. Claude Code'un varsayılanı
+
+Modelin önüne araç yazılabilir (`codex`, `codex:<model>`, `cursor:<model>`); o rol o araçla çalışır. Bkz. [Rol başına araç](#9-claude-yerine-cursor-ya-da-codex-rol-başına-araç).
 
 - Projede yazan genel `model`, buradaki rol ayarlarının da önüne geçer. Tek ayar istiyorsan projelerde `model: ""` ve `roles: {}` bırak.
 - Ayar bir sonraki çalıştırmada geçerli olur. Hangi rolün hangi modelle çalıştığı çalıştırmanın başında ve `flowloop check`'te yazar.
