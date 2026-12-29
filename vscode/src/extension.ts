@@ -15,6 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { wrapperHtml } from "./wrapper";
 
+/** Eklentinin metinleri: VS Code/Cursor Türkçeyse Türkçe, değilse İngilizce. Panel de bu dili `?lang=` ile alır. */
+const isTr = (): boolean => /^tr\b/i.test(vscode.env.language);
+const t = (tr: string, en: string): string => (isTr() ? tr : en);
+
 interface UiState {
   token: string;
   port?: number;
@@ -41,7 +45,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "flowloop.open";
   statusItem.text = "$(hubot) flowloop";
-  statusItem.tooltip = "flowloop panelini aç";
+  statusItem.tooltip = t("flowloop panelini aç", "Open the flowloop panel");
   statusItem.show();
   // etkinlik çubuğundaki flowloop ikonu: süren işler; ikona tıklayınca panel açılır
   const tree = vscode.window.createTreeView("flowloop.sessions", { treeDataProvider: sessionsView });
@@ -107,7 +111,7 @@ async function ensureServer(): Promise<UiState> {
   if (await alive(st)) return st!;
   starting ??= (async () => {
     const cmd = vscode.workspace.getConfiguration("flowloop").get<string>("command") || "flowloop";
-    out.appendLine(`flowloop arayüzü başlatılıyor: ${cmd} ui --background --no-open`);
+    out.appendLine(t(`flowloop arayüzü başlatılıyor: ${cmd} ui --background --no-open`, `starting the flowloop UI: ${cmd} ui --background --no-open`));
     // GUI'den açılan VS Code'un PATH'i kabuğunkinden kısa olabilir: kullanıcının kabuğuyla (login) çalıştır
     const child =
       process.platform === "win32"
@@ -124,7 +128,10 @@ async function ensureServer(): Promise<UiState> {
     const now = readState();
     if (code !== 0 || !(await alive(now))) {
       throw new Error(
-        `flowloop arayüzü başlatılamadı (çıkış ${code}). flowloop kurulu mu? Komut yolu ayarı: flowloop.command. Ayrıntı: "flowloop: Kaydı göster".`,
+        t(
+          `flowloop arayüzü başlatılamadı (çıkış ${code}). flowloop kurulu mu? Komut yolu ayarı: flowloop.command. Ayrıntı: "flowloop: Kaydı göster".`,
+          `Couldn't start the flowloop UI (exit ${code}). Is flowloop installed? Command path setting: flowloop.command. Details: "flowloop: Show log".`,
+        ),
       );
     }
     return now!;
@@ -179,15 +186,17 @@ async function openPanel(ctx: vscode.ExtensionContext): Promise<void> {
   }
   let st: UiState;
   try {
-    st = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "flowloop başlatılıyor" }, () => ensureServer());
+    st = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: t("flowloop başlatılıyor", "Starting flowloop") }, () => ensureServer());
   } catch (e) {
-    const pick = await vscode.window.showErrorMessage((e as Error).message, "Kaydı göster", "Ayarı aç");
-    if (pick === "Kaydı göster") out.show();
-    if (pick === "Ayarı aç") void vscode.commands.executeCommand("workbench.action.openSettings", "flowloop.command");
+    const showLog = t("Kaydı göster", "Show log");
+    const openSetting = t("Ayarı aç", "Open setting");
+    const pick = await vscode.window.showErrorMessage((e as Error).message, showLog, openSetting);
+    if (pick === showLog) out.show();
+    if (pick === openSetting) void vscode.commands.executeCommand("workbench.action.openSettings", "flowloop.command");
     return;
   }
   const project = await registerWorkspace(st);
-  const local = vscode.Uri.parse(`http://127.0.0.1:${st.port}/?embed=vscode${project ? `&project=${encodeURIComponent(project)}` : ""}`);
+  const local = vscode.Uri.parse(`http://127.0.0.1:${st.port}/?embed=vscode&lang=${encodeURIComponent(vscode.env.language)}${project ? `&project=${encodeURIComponent(project)}` : ""}`);
   const ext = await vscode.env.asExternalUri(local); // uzak bağlantıda port yönlendirilir; yerelde aynı adres
   const origin = `${ext.scheme}://${ext.authority}`;
   const src = `${ext.toString(true)}#t=${st.token}`;
@@ -207,12 +216,12 @@ async function onMessage(m: { type?: string; path?: string; line?: number; roots
   // pano: panelin iç çerçevesi panoya doğrudan erişemez; VS Code'un panosu kullanılır
   if (m?.type === "flowloop:clipboard-write" && typeof m.text === "string") {
     await vscode.env.clipboard.writeText(m.text.slice(0, 5_000_000));
-    out.appendLine(`pano: kopyalandı (${m.text.length} karakter, ${m.via ?? "kısayol"})`);
+    out.appendLine(t(`pano: kopyalandı (${m.text.length} karakter, ${m.via ?? "kısayol"})`, `clipboard: copied (${m.text.length} chars, ${m.via ?? "shortcut"})`));
     return;
   }
   if (m?.type === "flowloop:clipboard-read") {
     const text = await vscode.env.clipboard.readText();
-    out.appendLine(`pano: yapıştırma istendi (${text.length} karakter, ${m.via ?? "kısayol"})`);
+    out.appendLine(t(`pano: yapıştırma istendi (${text.length} karakter, ${m.via ?? "kısayol"})`, `clipboard: paste requested (${text.length} chars, ${m.via ?? "shortcut"})`));
     void panel?.webview.postMessage({ type: "flowloop:paste", text });
     return;
   }
@@ -228,7 +237,7 @@ async function onMessage(m: { type?: string; path?: string; line?: number; roots
     }
   });
   if (!file) {
-    void vscode.window.showWarningMessage(`flowloop: ${m.path} bulunamadı.`);
+    void vscode.window.showWarningMessage(t(`flowloop: ${m.path} bulunamadı.`, `flowloop: ${m.path} not found.`));
     return;
   }
   const line = Math.max(0, (m.line ?? 1) - 1);
@@ -274,10 +283,10 @@ class SessionsView implements vscode.TreeDataProvider<Status["sessions"][number]
   getTreeItem(x: Status["sessions"][number]): vscode.TreeItem {
     const it = new vscode.TreeItem(x.title);
     const step = x.step ? x.step.replace(/^\d\/\d\s+/, "").split(/\s{2,}/)[0] : "";
-    it.description = x.status === "waiting" ? "cevabın bekleniyor" : step || (x.kind === "ask" ? "cevaplıyor" : "sürüyor");
+    it.description = x.status === "waiting" ? t("cevabın bekleniyor", "waiting for your answer") : step || (x.kind === "ask" ? t("cevaplıyor", "answering") : t("sürüyor", "running"));
     it.tooltip = `${x.project} · ${x.title}`;
     it.iconPath = new vscode.ThemeIcon(x.status === "waiting" ? "bell" : "sync~spin", x.status === "waiting" ? new vscode.ThemeColor("charts.yellow") : undefined);
-    it.command = { command: "flowloop.open", title: "Paneli aç" };
+    it.command = { command: "flowloop.open", title: t("Paneli aç", "Open panel") };
     return it;
   }
 }
@@ -287,7 +296,7 @@ function render(s: Status | undefined): void {
   sessionsView.set(s?.sessions ?? []);
   if (!s) {
     statusItem.text = "$(hubot) flowloop";
-    statusItem.tooltip = "flowloop panelini aç (arayüz çalışmıyorsa başlatılır)";
+    statusItem.tooltip = t("flowloop panelini aç (arayüz çalışmıyorsa başlatılır)", "Open the flowloop panel (starts the UI if it isn't running)");
     statusItem.backgroundColor = undefined;
     lastWaiting = new Set();
     return;
@@ -297,22 +306,22 @@ function render(s: Status | undefined): void {
   const short = (t: string) => (t.length > 40 ? t.slice(0, 39) + "…" : t);
   const step = (x: Status["sessions"][number]) => (x.step ? x.step.replace(/^\d\/\d\s+/, "").split(/\s{2,}/)[0] : "");
   if (waiting.length) {
-    statusItem.text = `$(bell) flowloop: cevabın bekleniyor${waiting.length > 1 ? ` (${waiting.length})` : ` · ${short(waiting[0].title)}`}`;
+    statusItem.text = `$(bell) flowloop: ${t("cevabın bekleniyor", "waiting for your answer")}${waiting.length > 1 ? ` (${waiting.length})` : ` · ${short(waiting[0].title)}`}`;
     statusItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
   } else if (running.length) {
-    statusItem.text = `$(sync~spin) flowloop: ${running.length > 1 ? `${running.length} iş sürüyor` : `${short(running[0].title)}${step(running[0]) ? ` · ${step(running[0])}` : ""}`}`;
+    statusItem.text = `$(sync~spin) flowloop: ${running.length > 1 ? t(`${running.length} iş sürüyor`, `${running.length} tasks running`) : `${short(running[0].title)}${step(running[0]) ? ` · ${step(running[0])}` : ""}`}`;
     statusItem.backgroundColor = undefined;
   } else {
     statusItem.text = "$(hubot) flowloop";
     statusItem.backgroundColor = undefined;
   }
-  statusItem.tooltip = [...waiting, ...running].map((x) => `${x.status === "waiting" ? "⏳ cevabın bekleniyor" : "▶ sürüyor"} · ${x.project} · ${x.title}`).join("\n") || "flowloop panelini aç";
+  statusItem.tooltip = [...waiting, ...running].map((x) => `${x.status === "waiting" ? "⏳ " + t("cevabın bekleniyor", "waiting for your answer") : "▶ " + t("sürüyor", "running")} · ${x.project} · ${x.title}`).join("\n") || t("flowloop panelini aç", "Open the flowloop panel");
   // yeni bekleyen soru: bildirim (panel öndeyse gerek yok)
   const now = new Set(waiting.map((x) => x.id));
   const fresh = waiting.filter((x) => !lastWaiting.has(x.id));
   lastWaiting = now;
   if (fresh.length && !panel?.visible) {
-    void vscode.window.showInformationMessage(`flowloop: cevabın bekleniyor — ${fresh[0].project} · ${fresh[0].title}`, "Aç").then((a) => {
+    void vscode.window.showInformationMessage(`flowloop: ${t("cevabın bekleniyor", "waiting for your answer")} — ${fresh[0].project} · ${fresh[0].title}`, t("Aç", "Open")).then((a) => {
       if (a) void vscode.commands.executeCommand("flowloop.open");
     });
   }

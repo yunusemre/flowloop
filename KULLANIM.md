@@ -859,6 +859,8 @@ cd ~/projeler/my-app
 flowloop ui
 ```
 
+**Dil:** arayüz Türkçe ve İngilizce. Tarayıcının diline göre açılır (Türkçe dışındaki her dil İngilizce); VS Code / Cursor eklentisinde editörün dili kullanılır. Sol üstteki **EN / TR** düğmesiyle değiştirirsin, seçim hatırlanır. Ajanların ilerleme mesajları, plan ve Jira yorumu şimdilik Türkçe.
+
 Tarayıcı açılır. **Planı onayıma sun** kutusu işaretli gelir; `Jira'dan yeniden çek` ve `Push yapma` kutuları terminaldeki `--refresh` ve `--no-push` ile aynıdır. Soldan projeyi seç, alttaki kutuda **İş** ya da **Soru**'yu seç ve yaz (Enter gönderir, Shift+Enter yeni satır):
 
 - **İş:** ne yapılmasını istediğini kendi cümlelerinle yaz ("ShipmentService'te desiyi ÖT zorunlu gönderide de işle") ya da Jira anahtarı, bağlantısı veya görev dosyası gir (birbirine bağlı görevler için boşlukla `IDT-1 IDT-2`). Serbest yazılan istek `.flowloop/tasks/istek-<tarih>-<özet>.md` görev dosyası olur; metinde geçen Jira anahtarları bilgi olarak eklenir. Sonra tam akış çalışır: plan → geliştirme → inceleme → senin onayın → commit.

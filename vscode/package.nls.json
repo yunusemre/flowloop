@@ -1,0 +1,9 @@
+{
+  "description": "The flowloop chat UI inside the editor: start tasks, approve plans, watch the agents; file names open in the editor.",
+  "cmd.open": "Open panel",
+  "cmd.openInBrowser": "Open the UI in the browser",
+  "cmd.showLog": "Show log",
+  "config.command": "The flowloop command (full path if it's not on PATH, e.g. ~/.flowloop/bin/flowloop). If the UI isn't running, the extension starts it in the background with this.",
+  "view.sessions": "Running tasks",
+  "view.sessions.welcome": "No running tasks.\n[Open flowloop](command:flowloop.open)\nStart tasks, approve plans and see past runs in the panel."
+}

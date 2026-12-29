@@ -222,11 +222,11 @@
 </head>
 <body>
 <aside>
-  <header><b>flowloop</b><button class="small" id="modelsBtn" title="Hangi rol hangi modelle çalışsın (bütün projeler)" style="margin-left:auto">Modeller</button><span class="conn" id="conn">●</span></header>
+  <header><b>flowloop</b><button class="small" id="modelsBtn" title="Hangi rol hangi modelle çalışsın (bütün projeler)" style="margin-left:auto">Modeller</button><button class="small" id="langBtn" title="Dili değiştir">EN</button><span class="conn" id="conn">●</span></header>
   <div class="side-scroll">
     <div class="side-title"><span id="projectsTitle">Projeler</span><button class="small" id="addProjectBtn" title="Proje ekle">+ Ekle</button></div>
     <div class="add-project" id="addProject">
-      <input type="text" id="projectPath" placeholder="Proje ya da projelerin olduğu klasör, ör. ~/Desktop/WORK">
+      <input type="text" id="projectPath" placeholder="Proje ya da projelerin olduğu klasör, ör. ~/projeler">
       <div class="actions"><button class="small primary" id="addProjectSave">Ekle</button><button class="small" id="addProjectCancel">Vazgeç</button></div>
     </div>
     <div id="projects"></div>
@@ -310,6 +310,236 @@
   const add = (node, ...kids) => { node.append(...kids.flat().filter((k) => k != null && k !== false)); return node; };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+  // ───── dil ─────
+  // sıra: ayarlardan seçilen > eklentinin gönderdiği VS Code/Cursor dili (?lang=) > tarayıcı dili; Türkçe dışı her dil İngilizce
+  const LANG = (() => {
+    const v = prefs.lang || new URLSearchParams(location.search).get("lang") || (navigator.languages && navigator.languages[0]) || navigator.language || "tr";
+    return /^tr\b/i.test(String(v)) ? "tr" : "en";
+  })();
+  const LOCALE = LANG === "tr" ? "tr-TR" : "en-US";
+  document.documentElement.lang = LANG;
+  /** Arayüz metni: anahtar Türkçe metnin kendisi; {ad} yer tutucuları doldurulur. Motorun mesajları (ilerleme satırları) şimdilik Türkçe. */
+  const EN = {
+      " (değiştirir)": " (edits)",
+      " (okur)": " (reads)",
+      " ({n}. tur)": " (round {n})",
+      " · değiştirir": " · edits",
+      " · okur": " · reads",
+      " — geliştirmeye geçmeden cevabın gerekiyor": " — your answer is needed before development",
+      " — geri bildirim developer'a gidiyor": " — feedback goes to the developer",
+      " — tıkla: sohbeti aç": " — click to open the chat",
+      "(fark yok)": "(no diff)",
+      "+ Ekle": "+ Add",
+      "+ Yeni görev": "+ New task",
+      "+ {n} daha": "+ {n} more",
+      "+${n} ile devam": "Continue with +${n}",
+      "Ajan adımları": "Agent steps",
+      "Ajanlar okur, değiştirmez. Tıkla: değiştirir": "Agents read it, don't change it. Click: edits",
+      "Ajanların ne okuduğunu ve ne yazdığını sohbette göster": "Show in the chat what the agents read and write",
+      "Anahtar yok": "No key",
+      "Analist": "Analyst",
+      "Analiste notun: neyi değiştirsin, neyi eklesin?": "Your note to the analyst: what should it change or add?",
+      "Ayrı iş": "Separate task",
+      "Açık bir PR'ı (Bitbucket, GitHub) inceler; seçtiğin bulguları PR'a yorum olarak yazar": "Reviews an open PR (Bitbucket, GitHub); posts the findings you pick as PR comments",
+      "Açık sorular": "Open questions",
+      "Bağımsız inceler; reddederse iş developer'a döner. Sonda dil bazlı Review çalışır, bulguları sana sorar.": "Reviews independently; if it rejects, the work goes back to the developer. At the end a language-specific Review runs and asks you about its findings.",
+      "Başka bir workspace ya da proje seç": "Pick another workspace or project",
+      "Başlat": "Start",
+      "Başlatılıyor…": "Starting…",
+      "Baştan analiz et": "Analyze again",
+      "Bir PR bağlantısı yapıştır (Bitbucket ya da GitHub). Bulgular burada listelenir; seçtiklerin PR'a satır yorumu olarak yazılır. Görevlerde review döngünün sonunda zaten kendiliğinden çalışır.": "Paste a PR link (Bitbucket or GitHub). Findings are listed here; the ones you pick are posted to the PR as line comments. In tasks, review already runs on its own at the end of the loop.",
+      "Birlikte:": "Together:",
+      "Boş bıraktığın konuda reviewer'ın önerisi kabul edilir.": "Where you leave it empty, the reviewer's suggestion is accepted.",
+      "Boş bıraktığın soruda analistin önerdiği varsayılan kullanılır; Jira yorumunda \"Varsayımlar\" olarak listelenir.": "For a question you leave empty, the analyst's suggested default is used; it is listed under \"Assumptions\" in the Jira comment.",
+      "Boş bırakırsan: {x}": "If left empty: {x}",
+      "Bu bir onay değil, dağıtım: her madde ya bu işte düzeltilir, ya Jira'ya yazılır, ya da geçilir. Commit her durumda devam eder. ★ = öneri.": "This isn't an approval but a sorting: each item is either fixed in this task, posted to Jira, or skipped. The commit goes ahead either way. ★ = suggestion.",
+      "Bu bir workspace: proje seçmene gerek yok. Analist içindeki repoların hepsini okur, planda hangilerinin değişeceğini yazar; planı onaylayınca sadece o repolarda branch açılır.": "This is a workspace: no need to pick a project. The analyst reads all the repos in it and writes in the plan which ones will change; once you approve the plan, branches are opened only in those repos.",
+      "Bu görevde kullanılmaz. Tıkla: okur": "Not used in this task. Click: reads",
+      "Bu iş tamamlanmadı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz.": "This task didn't finish. The working copy is still there; completed steps won't run again.",
+      "Bu iş yarıda kaldı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz.": "This task was interrupted. The working copy is still there; completed steps won't run again.",
+      "Bu işte düzelt": "Fix in this task",
+      "Bu işte düzeltilenler": "Fixed in this task",
+      "Bu plan önceki bir çalıştırmadan geliyor.": "This plan comes from an earlier run.",
+      "Bu rolde ${a}, çalıştırmada toplam ${b} (SDK'nın tahmini). Ek bütçeyle ajan kaldığı yerden devam eder.": "${a} in this role, ${b} in total for the run (the SDK's estimate). With extra budget, the agent continues where it left off.",
+      "Bu sayfayı flowloop ui komutunun yazdığı adresle aç.": "Open this page with the address printed by the flowloop ui command.",
+      "Bu soruyu ve cevabı not olarak alıp görev başlatma kutusuna geçer": "Takes this question and answer as a note and moves to the task box",
+      "Bu tutarla devam": "Continue with this amount",
+      "Bu çalıştırmanın kaydı ve çalışma klasörü silinecek. Branch ve commit'ler kalır.": "This run's record and working folder will be deleted. Branches and commits stay.",
+      "Bunları da tek tek seç": "Choose these one by one too",
+      "Bunu iş olarak başlat": "Start this as a task",
+      "Bütün projelerde geçerli. Listeden seç ya da model adını yaz; boş bırakılan rol Genel'i kullanır. Review'un kendi varsayılanı vardır.": "Applies to all projects. Pick from the list or type a model name; a role left empty uses General. Review has its own default.",
+      "Cevabın": "Your answer",
+      "Cevabın bekleniyor ↓": "Waiting for your answer ↓",
+      "Cevap": "Answer",
+      "Cevap hazırlanıyor…": "Preparing the answer…",
+      "Cevapları gönder": "Send answers",
+      "Claude Code varsayılanı": "Claude Code default",
+      "Derinlik:": "Depth:",
+      "Devam": "Resume",
+      "Developer bu projede de değişiklik yapar (sınır: o projenin flowloop.yaml → paths.edit). Tıkla: kapat": "The developer also makes changes in this project (limit: that project's flowloop.yaml → paths.edit). Click: off",
+      "Developer'a not (isteğe bağlı)": "Note to the developer (optional)",
+      "Developer'a notun: neyi değiştirsin? (testler ve reviewer tekrar çalışır)": "Your note to the developer: what should it change? (tests and the reviewer run again)",
+      "Değişen dosyalar": "Changed files",
+      "Değişiklik iste": "Request changes",
+      "Değiştir": "Change",
+      "Dili değiştir": "Change language",
+      "Diğer projeler": "Other projects",
+      "Durdur": "Stop",
+      "Düzeltme: ": "Fix: ",
+      "Ekle": "Add",
+      "Elle yapacağım": "I'll do it manually",
+      "Elle yapılacaklar (Jira'ya kontrol listesi)": "To do manually (checklist in Jira)",
+      "Evet": "Yes",
+      "Farkı gizle": "Hide the diff",
+      "Farkın tamamını göster": "Show the full diff",
+      "Geliştirme": "Development",
+      "Genel": "General",
+      "Genel ile aynı": "Same as General",
+      "Genişletmeden devam et": "Continue without expanding",
+      "Geç": "Skip",
+      "Geçmiş çalıştırmalar": "Past runs",
+      "Gönder": "Send",
+      "Görev alınıyor, base güncelleniyor, bağımlılıklar kuruluyor. Bu bir dakikayı geçebilir; ekran bu sırada donmuş görünebilir.": "Fetching the task, updating the base, installing dependencies. This can take over a minute; the screen may look frozen meanwhile.",
+      "Görevi okur, plan ve kabul kriterleri yazar. Planı sen onaylarsın.": "Reads the task and writes a plan with acceptance criteria. You approve the plan.",
+      "Güncellenen plan ({n}. tur) — onaylıyor musun?": "Updated plan (round {n}) — do you approve?",
+      "Hangi rol hangi modelle çalışsın (bütün projeler)": "Which model each role uses (all projects)",
+      "Hayır": "No",
+      "Hazırlanıyor… ": "Preparing… ",
+      "Henüz yok.": "None yet.",
+      "Hiçbirini yazma": "Post none",
+      "Jira'dan yeniden çek": "Re-fetch from Jira",
+      "Jira'ya yaz ve dur": "Post to Jira and stop",
+      "Kaldığı yerden devam et": "Resume where it left off",
+      "Kapat": "Close",
+      "Kapsam talebi (tur {n}) — kararın gerekiyor": "Scope request (round {n}) — your decision is needed",
+      "Kapsamı genişlet": "Expand the scope",
+      "Karar gerekli — reviewer bir çelişki buldu, seçimi sen yap": "Decision needed — the reviewer found a conflict, you choose",
+      "Kararları gönder": "Send decisions",
+      "Kararın / notun (boş = reviewer'ın önerisi)": "Your decision / note (empty = the reviewer's suggestion)",
+      "Kararını gerektiren {n} madde:": "{n} items need your decision:",
+      "Kaydet": "Save",
+      "Kaydet ve devam et": "Save and continue",
+      "Kayıt yok.": "No runs yet.",
+      "Kayıttan çıkar (dosyalara dokunmaz)": "Remove from the list (files are not touched)",
+      "Kod hakkında soru sor: ajan seçili projeleri (ve \"Birlikte\" seçtiklerini) okur, cevaplar; hiçbir şey değiştirmez. Cevabı beğenirsen tek tıkla işe çevirirsin.": "Ask about the code: the agent reads the selected projects (and the ones you picked under \"Together\") and answers; it changes nothing. If you like the answer, you can turn it into a task with one click.",
+      "Kodu editöründe de açabilirsin: {path}": "You can also open the code in your editor: {path}",
+      "Kodu inceliyor": "Reading the code",
+      "Kodu ve testleri ayrı bir kopyada yazar; testler her turda çalışır.": "Writes the code and tests in a separate copy; tests run every round.",
+      "Kopyala": "Copy",
+      "Korunan branch'ler (içinde commit var): {list}": "Branches kept (they contain commits): {list}",
+      "Modeller": "Models",
+      "Modeller kaydedildi; bir sonraki işte geçerli olur.": "Models saved; they apply from the next task.",
+      "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir.": "Describe what you want done in your own words, or enter a Jira key.",
+      "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: PROJ-1 PROJ-2": "Describe what you want done in your own words, or enter a Jira key. For related tasks, separate them with spaces: PROJ-1 PROJ-2",
+      "Ne yapılsın? \"OrderService'te indirimi kargo ücretine de uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)": "What should be done? \"Apply the discount to the shipping fee in OrderService too\" or Jira: PROJ-123 (several: PROJ-1 PROJ-2)",
+      "Neden önemli: ": "Why it matters: ",
+      "Onayla, geliştirmeye geç": "Approve, start development",
+      "Onayla: commit, push, Jira": "Approve: commit, push, Jira",
+      "PR bağlantısı ya da seçili projede numara: https://bitbucket.org/ekip/repo/pull-requests/12": "PR link, or a number in the selected project: https://bitbucket.org/team/repo/pull-requests/12",
+      "Plan hazır — onaylıyor musun?": "The plan is ready — do you approve?",
+      "Plan → geliştirme → inceleme → senin onayın → commit": "Plan → development → review → your approval → commit",
+      "Planı onayıma sun": "Ask me to approve the plan",
+      "Proje": "Project",
+      "Proje ara…": "Search projects…",
+      "Proje ekle": "Add project",
+      "Proje ya da projelerin olduğu klasör, ör. ~/projeler": "A project, or the folder your projects are in, e.g. ~/projects",
+      "Proje yok. + Ekle ile flowloop kurulu bir klasör ekle.": "No projects yet. Use + Add to add a folder where flowloop is set up.",
+      "Projeler": "Projects",
+      "Push yapma": "Don't push",
+      "Review bitti: {n} bulgu. Hangileri PR'a yazılsın?": "Review finished: {n} findings. Which ones should be posted to the PR?",
+      "Reviewer'ın önerileriyle devam": "Continue with the reviewer's suggestions",
+      "Sadece okuyan bir ajan kodu inceleyip cevaplar; hiçbir şey değiştirmez": "A read-only agent reads the code and answers; it changes nothing",
+      "Senin onayın": "Your approval",
+      "Senin onayınla commit, push ve Jira yorumu.": "Commit, push and Jira comment, with your approval.",
+      "Seçilenleri PR'a yaz ({n})": "Post selected to the PR ({n})",
+      "Seçili projelerin kodu hakkında sor: \"indirim nerede hesaplanıyor?\" — ajan sadece okur, hiçbir şey değiştirmez": "Ask about the selected projects' code: \"where is the discount calculated?\" — the agent only reads, it changes nothing",
+      "Sil": "Delete",
+      "Silindi: {name}": "Deleted: {name}",
+      "Sohbetler": "Chats",
+      "Sohbetteki cevap göreve not olarak eklenecek.": "The answer from the chat will be added to the task as a note.",
+      "Son görevler — tıkla, kutuya yazılsın:": "Recent tasks — click to put one in the box:",
+      "Sor": "Ask",
+      "Soru": "Question",
+      "Sorulmadan kaydedilenler ({n}) — Jira yorumuna yazılır:": "Recorded without asking ({n}) — written to the Jira comment:",
+      "Takip sorusu — aynı konuşmada devam eder (Enter gönderir, Shift+Enter yeni satır)": "Follow-up question — continues the same conversation (Enter sends, Shift+Enter for a new line)",
+      "Tamam": "OK",
+      "Teslim": "Delivery",
+      "Varsayılanlarla devam": "Continue with the defaults",
+      "Varsayımlar": "Assumptions",
+      "Vazgeç": "Cancel",
+      "Yazılabilir yapılacak repolar:": "Repos to make writable:",
+      "Yeni görev": "New task",
+      "Yorum yaz": "Comment",
+      "ayrıntı": "details",
+      "bağlantı yok — flowloop ui çalışıyor mu?": "not connected — is flowloop ui running?",
+      "bağlı": "connected",
+      "bir işte değiştiriliyor": "being changed in a task",
+      "bitti": "done",
+      "cevabın bekleniyor": "waiting for your answer",
+      "cevabını bekliyor": "waiting for your answer",
+      "cevaplandı": "answered",
+      "claude-opus-5-6 (varsayılan)": "claude-opus-5-6 (default)",
+      "değiştirir": "edits",
+      "dosya": "file",
+      "durdu": "stopped",
+      "flowloop kurulu olmayan {n} repo atlandı (o klasörde flowloop init çalıştır): {list}": "{n} repos without flowloop were skipped (run flowloop init in that folder): {list}",
+      "flowloop.yaml'ın izin verdiği kapalı repo yok; kapsam genişletilemez (tavan: flowloop.yaml → related[].edit).": "There's no closed repo that flowloop.yaml allows; the scope can't be expanded (ceiling: flowloop.yaml → related[].edit).",
+      "kapalı": "off",
+      "okur": "reads",
+      "proje": "project",
+      "projenin ayarı": "project setting",
+      "workspace · değişecek repoları analist seçer": "workspace · the analyst picks the repos to change",
+      "ya da $": "or $",
+      "yarıda kaldı": "interrupted",
+      "yarım / sürüyor": "unfinished / running",
+      "{name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)": "Remove {name} from the list? (Files are not touched.)",
+      "{name} silinsin mi?": "Delete {name}?",
+      "{n} proje eklendi: {list}": "{n} projects added: {list}",
+      "{p} için bir görev başlat": "Start a task for {p}",
+      "{p} kendi ayarını kullanıyor (flowloop.yaml): {list}": "{p} uses its own settings (flowloop.yaml): {list}",
+      "{role} bitti": "{role} finished",
+      "{role} için ayrılan bütçe doldu": "The budget for {role} has run out",
+      "{role} çalışıyor": "{role} is working",
+      "Çalışma kopyası ve içindeki commit'lenmemiş değişiklikler silinecek; bu çalıştırma bir daha sürdürülemez. Commit'i olan branch'ler korunur.": "The working copy and its uncommitted changes will be deleted; this run can't be resumed again. Branches with commits are kept.",
+      "Çalıştırmayı sil (çalışma kopyası ve kayıt; commit'li branch'ler korunur)": "Delete the run (working copy and record; branches with commits are kept)",
+      "Çıkar": "Remove",
+      "Önce bir proje seç": "Select a project first",
+      "Önce soldan bir proje seç": "Select a project on the left first",
+      "Önce soldan bir proje seç.": "Select a project on the left first.",
+      "Önerilen ayrı işler": "Suggested separate tasks",
+      "çalışıyor": "running",
+      "İncele": "Review",
+      "İnceleme": "Review",
+      "İncelenmesi önerilenler": "Items to review",
+      "İncelenmesi önerilenler — commit'ten önce ({n} madde)": "Items to review — before the commit ({n} items)",
+      "İptal (plan saklanır)": "Cancel (the plan is kept)",
+      "İş": "Task",
+      "İş tamamlandı — commit'ten önce onayın gerekiyor": "The work is done — your approval is needed before the commit",
+      "Şimdilik onaylama": "Don't approve for now",
+      "✓ Reviewer onayladı": "✓ Reviewer approved",
+      "✗ Reviewer reddetti": "✗ Reviewer rejected"
+  };
+  const T = (tr, vars) => {
+    let s = LANG === "en" && Object.prototype.hasOwnProperty.call(EN, tr) ? EN[tr] : tr;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+    return s;
+  };
+  /** İşaretlemedeki sabit metinler (düğmeler, başlıklar, title/placeholder) */
+  const translateStatic = (root) => {
+    if (LANG === "tr") return;
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const k = n.nodeValue.trim();
+      if (k && Object.prototype.hasOwnProperty.call(EN, k)) n.nodeValue = n.nodeValue.replace(k, EN[k]);
+    }
+    for (const e of root.querySelectorAll("[title],[placeholder],[aria-label]"))
+      for (const a of ["title", "placeholder", "aria-label"]) { const v = e.getAttribute(a); if (v && Object.prototype.hasOwnProperty.call(EN, v)) e.setAttribute(a, EN[v]); }
+  };
+  translateStatic(document.body);
+  $("langBtn").textContent = LANG === "tr" ? "EN" : "TR";
+  $("langBtn").title = LANG === "tr" ? "Switch to English" : "Türkçeye geç";
+  $("langBtn").onclick = () => { prefs.lang = LANG === "tr" ? "en" : "tr"; savePrefs(); location.reload(); };
+
   // ───── API ─────
   async function api(method, url, body) {
     const r = await fetch(url, { method, headers: { "x-flowloop-token": token, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -382,54 +612,54 @@
   }
 
   // ───── kenar çubuğu ─────
-  /** VS Code panelinde proje listesi tek satıra iner: seçili workspace/proje; "Değiştir" ile liste açılır */
+  /** VS Code panelinde proje listesi tek satıra iner: seçili workspace/proje; T("Değiştir") ile liste açılır */
   const compactProjects = () => EMBED && !S.showProjects && !!S.projects.find((p) => p.name === S.selectedProject);
   function renderCompactProject(P) {
     const p = S.projects.find((x) => x.name === S.selectedProject);
-    const repos = (p.repos || []).map((r) => el("span", { class: "repo-chip" + (r.busy ? " busy" : ""), title: r.busy ? "bir işte değiştiriliyor" : "" }, r.name));
+    const repos = (p.repos || []).map((r) => el("span", { class: "repo-chip" + (r.busy ? " busy" : ""), title: r.busy ? T("bir işte değiştiriliyor") : "" }, r.name));
     P.replaceChildren(el("div", { class: "item active compact", title: p.root },
       el("span", { class: "dot" + (p.busy ? " running" : "") }),
-      el("span", { class: "grow" }, p.name, el("div", { class: "sub" }, p.workspace ? (repos.length ? "" : "workspace") : "proje"), repos.length ? el("div", { class: "repo-chips" }, ...repos) : null),
-      el("button", { class: "small", title: "Başka bir workspace ya da proje seç", onclick: (e) => { e.stopPropagation(); S.showProjects = true; renderSide(); } }, "Değiştir")));
+      el("span", { class: "grow" }, p.name, el("div", { class: "sub" }, p.workspace ? (repos.length ? "" : "workspace") : T("proje")), repos.length ? el("div", { class: "repo-chips" }, ...repos) : null),
+      el("button", { class: "small", title: T("Başka bir workspace ya da proje seç"), onclick: (e) => { e.stopPropagation(); S.showProjects = true; renderSide(); } }, T("Değiştir"))));
   }
   function renderSide() {
     const P = $("projects");
     const compact = compactProjects();
-    $("projectsTitle").textContent = compact ? (S.projects.find((p) => p.name === S.selectedProject)?.workspace ? "Workspace" : "Proje") : "Projeler";
+    $("projectsTitle").textContent = compact ? (S.projects.find((p) => p.name === S.selectedProject)?.workspace ? "Workspace" : T("Proje")) : T("Projeler");
     $("addProjectBtn").style.display = compact ? "none" : "";
     if (compact) { $("addProject").classList.remove("open"); renderCompactProject(P); }
     else P.replaceChildren(...S.projects.map((p) =>
       el("div", { class: "item" + (p.name === S.selectedProject ? " active" : ""), title: p.root, onclick: () => selectProject(p.name) },
         el("span", { class: "dot" + (p.busy ? " running" : "") }),
-        el("span", { class: "grow" }, p.name, p.workspace ? el("div", { class: "sub" }, "workspace · değişecek repoları analist seçer") : null),
-        el("button", { class: "small", title: "Kayıttan çıkar (dosyalara dokunmaz)", onclick: (e) => { e.stopPropagation(); removeProject(p.name); } }, "×"))));
-    if (!compact && !S.projects.length) P.append(el("div", { class: "item sub" }, "Proje yok. + Ekle ile flowloop kurulu bir klasör ekle."));
-    if (!compact && EMBED && S.showProjects && S.selectedProject) P.append(el("div", { class: "item sub", style: "cursor:pointer", onclick: () => { S.showProjects = false; renderSide(); } }, "Kapat"));
+        el("span", { class: "grow" }, p.name, p.workspace ? el("div", { class: "sub" }, T("workspace · değişecek repoları analist seçer")) : null),
+        el("button", { class: "small", title: T("Kayıttan çıkar (dosyalara dokunmaz)"), onclick: (e) => { e.stopPropagation(); removeProject(p.name); } }, "×"))));
+    if (!compact && !S.projects.length) P.append(el("div", { class: "item sub" }, T("Proje yok. + Ekle ile flowloop kurulu bir klasör ekle.")));
+    if (!compact && EMBED && S.showProjects && S.selectedProject) P.append(el("div", { class: "item sub", style: "cursor:pointer", onclick: () => { S.showProjects = false; renderSide(); } }, T("Kapat")));
     const list = [...S.sessions.values()].sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
     $("sessions").replaceChildren(...list.map((s) =>
       el("div", { class: "item" + (s.id === S.selectedSession ? " active" : ""), onclick: () => selectSession(s.id) },
         el("span", { class: "dot " + s.status }),
-        el("span", { class: "grow" }, s.title, el("div", { class: "sub" }, `${s.kind === "ask" ? "Soru · " : s.kind === "review" ? "Review · " : ""}${s.project} · ${s.kind === "ask" && s.status === "done" ? "cevaplandı" : s.canResume ? "yarıda kaldı" : statusText(s.status)}`)))));
-    if (!list.length) $("sessions").append(el("div", { class: "item sub" }, "Henüz yok."));
+        el("span", { class: "grow" }, s.title, el("div", { class: "sub" }, `${s.kind === "ask" ? T("Soru") + " · " : s.kind === "review" ? "Review · " : ""}${s.project} · ${s.kind === "ask" && s.status === "done" ? T("cevaplandı") : s.canResume ? T("yarıda kaldı") : statusText(s.status)}`)))));
+    if (!list.length) $("sessions").append(el("div", { class: "item sub" }, T("Henüz yok.")));
     const runs = S.runs.slice(0, 40);
     $("runs").replaceChildren(...runs.map((r) =>
-      el("div", { class: "item" + (sessionOfRun(r.id)?.id === S.selectedSession && S.selectedSession ? " active" : ""), title: (r.error || r.branch || r.id) + " — tıkla: sohbeti aç", onclick: () => openRun(r) },
+      el("div", { class: "item" + (sessionOfRun(r.id)?.id === S.selectedSession && S.selectedSession ? " active" : ""), title: (r.error || r.branch || r.id) + T(" — tıkla: sohbeti aç"), onclick: () => openRun(r) },
         el("span", { class: "dot " + (r.status === "success" ? "success" : r.status === "failed" ? "failed" : "") }),
-        el("span", { class: "grow" }, r.jiraKey || r.id, el("div", { class: "sub" }, [r.status === "success" ? "bitti" : r.status === "failed" ? "durdu" : r.status === "yarım" ? "yarım / sürüyor" : r.status, r.cost != null ? `$${Number(r.cost).toFixed(2)}` : "", r.startedAt ? new Date(r.startedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : ""].filter(Boolean).join(" · "))),
-        r.status !== "success" && !r.batch && !busyProject() ? el("button", { class: "small", title: "Kaldığı yerden devam et", onclick: (e) => { e.stopPropagation(); resume(r.id); } }, "Devam") : null,
-        !busyProject() ? el("button", { class: "small danger", title: "Çalıştırmayı sil (çalışma kopyası ve kayıt; commit'li branch'ler korunur)", onclick: (e) => { e.stopPropagation(); deleteRun(r); } }, "Sil") : null)));
-    if (S.selectedProject && !runs.length) $("runs").append(el("div", { class: "item sub" }, "Kayıt yok."));
-    $("projectLabel").textContent = S.selectedProject ? `${isWs() ? "Workspace" : "Proje"}: ${S.selectedProject}` : "Önce bir proje seç";
+        el("span", { class: "grow" }, r.jiraKey || r.id, el("div", { class: "sub" }, [r.status === "success" ? T("bitti") : r.status === "failed" ? T("durdu") : r.status === "yarım" ? T("yarım / sürüyor") : r.status, r.cost != null ? `$${Number(r.cost).toFixed(2)}` : "", r.startedAt ? new Date(r.startedAt).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : ""].filter(Boolean).join(" · "))),
+        r.status !== "success" && !r.batch && !busyProject() ? el("button", { class: "small", title: T("Kaldığı yerden devam et"), onclick: (e) => { e.stopPropagation(); resume(r.id); } }, T("Devam")) : null,
+        !busyProject() ? el("button", { class: "small danger", title: T("Çalıştırmayı sil (çalışma kopyası ve kayıt; commit'li branch'ler korunur)"), onclick: (e) => { e.stopPropagation(); deleteRun(r); } }, T("Sil")) : null)));
+    if (S.selectedProject && !runs.length) $("runs").append(el("div", { class: "item sub" }, T("Kayıt yok.")));
+    $("projectLabel").textContent = S.selectedProject ? `${isWs() ? "Workspace" : T("Proje")}: ${S.selectedProject}` : T("Önce bir proje seç");
     renderRelPicker();
     renderComposer();
   }
   const isWs = () => !!S.projects.find((p) => p.name === S.selectedProject)?.workspace;
   const busyProject = () => S.projects.find((p) => p.name === S.selectedProject)?.busy;
   /** Görevle birlikte çalışılacak diğer projeler: tıkladıkça kapalı → okur → değiştirir */
-  const REL_TEXT = { off: "", read: " · okur", edit: " · değiştirir" };
+  const REL_TEXT = { off: "", read: T(" · okur"), edit: T(" · değiştirir") };
   const REL_SHOWN = 4;
   const relNext = (st) => (st === "off" ? "read" : st === "read" ? "edit" : "off");
-  const relTitle = (st) => st === "off" ? "Bu görevde kullanılmaz. Tıkla: okur" : st === "read" ? "Ajanlar okur, değiştirmez. Tıkla: değiştirir" : "Developer bu projede de değişiklik yapar (sınır: o projenin flowloop.yaml → paths.edit). Tıkla: kapat";
+  const relTitle = (st) => st === "off" ? T("Bu görevde kullanılmaz. Tıkla: okur") : st === "read" ? T("Ajanlar okur, değiştirmez. Tıkla: değiştirir") : T("Developer bu projede de değişiklik yapar (sınır: o projenin flowloop.yaml → paths.edit). Tıkla: kapat");
   function setRel(name) {
     S.rel.set(name, relNext(S.rel.get(name) || "off"));
     prefs.rel[S.selectedProject] = Object.fromEntries(S.rel);
@@ -450,20 +680,20 @@
       const st = S.rel.get(p.name) || "off";
       return el("span", { class: "rel " + st + (p.busy && st === "edit" ? " busy" : ""), title: relTitle(st), onclick: () => setRel(p.name) }, p.name + REL_TEXT[st]);
     };
-    const kids = [el("span", {}, "Birlikte:"), ...shown.map(chip)];
+    const kids = [el("span", {}, T("Birlikte:")), ...shown.map(chip)];
     if (hidden.length) {
       const wrap = el("span", { class: "rel-wrap" });
-      const btn = el("span", { class: "rel more", title: "Diğer projeler", onclick: (e) => { e.stopPropagation(); S.relOpen = !S.relOpen; renderRelPicker(); } }, `+ ${hidden.length} daha`);
+      const btn = el("span", { class: "rel more", title: T("Diğer projeler"), onclick: (e) => { e.stopPropagation(); S.relOpen = !S.relOpen; renderRelPicker(); } }, T("+ {n} daha", { n: hidden.length }));
       wrap.append(btn);
       if (S.relOpen) {
         const pop = el("div", { class: "rel-pop", onclick: (e) => e.stopPropagation() });
-        const q = el("input", { type: "text", placeholder: "Proje ara…", value: S.relQuery || "" });
+        const q = el("input", { type: "text", placeholder: T("Proje ara…"), value: S.relQuery || "" });
         const list = el("div");
         const paint = () => {
           const f = (S.relQuery || "").toLowerCase();
           list.replaceChildren(...others.filter((p) => !f || p.name.toLowerCase().includes(f)).map((p) => {
             const st = S.rel.get(p.name) || "off";
-            return el("div", { class: "row", title: relTitle(st), onclick: () => { setRel(p.name); } }, el("span", {}, p.name), el("span", { class: "st " + st }, st === "off" ? "kapalı" : st === "read" ? "okur" : "değiştirir"));
+            return el("div", { class: "row", title: relTitle(st), onclick: () => { setRel(p.name); } }, el("span", {}, p.name), el("span", { class: "st " + st }, st === "off" ? T("kapalı") : st === "read" ? T("okur") : T("değiştirir")));
           }));
         };
         q.addEventListener("input", () => { S.relQuery = q.value; paint(); });
@@ -476,7 +706,7 @@
     }
     box.replaceChildren(...kids);
   }
-  const statusText = (s) => ({ running: "çalışıyor", waiting: "cevabını bekliyor", done: "bitti", failed: "durdu" })[s] || s;
+  const statusText = (s) => ({ running: T("çalışıyor"), waiting: T("cevabını bekliyor"), done: T("bitti"), failed: T("durdu") })[s] || s;
 
   async function selectProject(name) {
     if (S.selectedProject !== name) {
@@ -506,7 +736,7 @@
     renderMain(true);
   }
   /** Sayfa içi onay: tarayıcının confirm() penceresi VS Code panelinde engelli (hiç sormadan "hayır" döner) */
-  function askConfirm(text, okLabel = "Tamam", danger = false) {
+  function askConfirm(text, okLabel = T("Tamam"), danger = false) {
     return new Promise((resolve) => {
       const prev = document.activeElement;
       const done = (v) => { document.removeEventListener("keydown", key, true); bg.remove(); prev?.focus?.(); resolve(v); };
@@ -517,7 +747,7 @@
       const ok = el("button", { class: danger ? "danger" : "primary", onclick: () => done(true) }, okLabel);
       const bg = el("div", { class: "modal-bg", onclick: (e) => { if (e.target === bg) done(false); } },
         el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("p", {}, text),
-          el("div", { class: "actions" }, el("button", { onclick: () => done(false) }, "Vazgeç"), ok)));
+          el("div", { class: "actions" }, el("button", { onclick: () => done(false) }, T("Vazgeç")), ok)));
       document.body.append(bg);
       document.addEventListener("keydown", key, true);
       ok.focus();
@@ -527,7 +757,7 @@
   async function openModels() {
     let d;
     try { d = await api("GET", "/api/models" + (S.selectedProject ? "?project=" + encodeURIComponent(S.selectedProject) : "")); } catch (e) { return showError(e); }
-    const rows = [["default", "Genel"], ["analist", "Analist"], ["developer", "Developer"], ["reviewer", "Reviewer"], ["review", "Review"], ["committer", "Committer"]];
+    const rows = [["default", T("Genel")], ["analist", T("Analist")], ["developer", "Developer"], ["reviewer", "Reviewer"], ["review", "Review"], ["committer", "Committer"]];
     const prev = document.activeElement;
     const inputs = {};
     const close = () => { document.removeEventListener("keydown", key, true); bg.remove(); prev?.focus?.(); };
@@ -535,7 +765,7 @@
       try {
         await api("POST", "/api/models", { models: Object.fromEntries(rows.map(([k]) => [k, inputs[k].value.trim()])) });
         close();
-        showInfo("Modeller kaydedildi; bir sonraki işte geçerli olur.");
+        showInfo(T("Modeller kaydedildi; bir sonraki işte geçerli olur."));
       } catch (e) { err.textContent = e.message || String(e); }
     };
     const key = (e) => {
@@ -545,30 +775,30 @@
     const own = rows.filter(([k]) => d.own[k]).map(([k, l]) => `${l}: ${d.own[k]}`);
     const err = el("div", { class: "model-err", role: "alert" });
     const bg = el("div", { class: "modal-bg", onclick: (e) => { if (e.target === bg) close(); } },
-      el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Modeller" },
-        el("b", {}, "Modeller"),
-        el("p", { class: "model-note" }, "Bütün projelerde geçerli. Listeden seç ya da model adını yaz; boş bırakılan rol Genel'i kullanır. Review'un kendi varsayılanı vardır."),
+      el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": T("Modeller") },
+        el("b", {}, T("Modeller")),
+        el("p", { class: "model-note" }, T("Bütün projelerde geçerli. Listeden seç ya da model adını yaz; boş bırakılan rol Genel'i kullanır. Review'un kendi varsayılanı vardır.")),
         el("datalist", { id: "modelList" }, ...d.suggestions.map((m) => el("option", { value: m }))),
         ...rows.map(([k, l]) => el("label", { class: "model-row" }, el("span", {}, l),
-          inputs[k] = el("input", { type: "text", list: "modelList", value: d.models[k] || "", spellcheck: "false", autocomplete: "off", placeholder: k === "default" ? "Claude Code varsayılanı" : k === "review" ? "claude-opus-5-6 (varsayılan)" : "Genel ile aynı" }))),
-        own.length ? el("p", { class: "model-note" }, `${S.selectedProject} kendi ayarını kullanıyor (flowloop.yaml): ${own.join(" · ")}`) : null,
+          inputs[k] = el("input", { type: "text", list: "modelList", value: d.models[k] || "", spellcheck: "false", autocomplete: "off", placeholder: k === "default" ? T("Claude Code varsayılanı") : k === "review" ? T("claude-opus-5-6 (varsayılan)") : T("Genel ile aynı") }))),
+        own.length ? el("p", { class: "model-note" }, T("{p} kendi ayarını kullanıyor (flowloop.yaml): {list}", { p: S.selectedProject, list: own.join(" · ") })) : null,
         err,
-        el("div", { class: "actions" }, el("button", { onclick: close }, "Vazgeç"), el("button", { class: "primary", onclick: save }, "Kaydet"))));
+        el("div", { class: "actions" }, el("button", { onclick: close }, T("Vazgeç")), el("button", { class: "primary", onclick: save }, T("Kaydet")))));
     document.body.append(bg);
     document.addEventListener("keydown", key, true);
     inputs.default.focus();
   }
   $("modelsBtn").onclick = openModels;
   async function removeProject(name) {
-    if (!(await askConfirm(`${name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)`, "Çıkar"))) return;
+    if (!(await askConfirm(T("{name} kayıttan çıkarılsın mı? (Dosyalara dokunulmaz.)", { name }), T("Çıkar")))) return;
     try { await api("POST", "/api/projects/remove", { name }); await refresh(); } catch (e) { showError(e); }
   }
   async function deleteRun(r) {
-    const what = r.status === "success" ? "Bu çalıştırmanın kaydı ve çalışma klasörü silinecek. Branch ve commit'ler kalır." : "Çalışma kopyası ve içindeki commit'lenmemiş değişiklikler silinecek; bu çalıştırma bir daha sürdürülemez. Commit'i olan branch'ler korunur.";
-    if (!(await askConfirm(`${r.jiraKey || r.id} silinsin mi?\n\n${what}`, "Sil", true))) return;
+    const what = r.status === "success" ? T("Bu çalıştırmanın kaydı ve çalışma klasörü silinecek. Branch ve commit'ler kalır.") : T("Çalışma kopyası ve içindeki commit'lenmemiş değişiklikler silinecek; bu çalıştırma bir daha sürdürülemez. Commit'i olan branch'ler korunur.");
+    if (!(await askConfirm(T("{name} silinsin mi?", { name: r.jiraKey || r.id }) + "\n\n" + what, T("Sil"), true))) return;
     try {
       const res = await api("POST", "/api/runs/delete", { project: S.selectedProject, id: r.id });
-      showInfo(`Silindi: ${r.jiraKey || r.id}${res.keptBranches.length ? `\nKorunan branch'ler (içinde commit var): ${res.keptBranches.join(", ")}` : ""}`);
+      showInfo(T("Silindi: {name}", { name: r.jiraKey || r.id }) + (res.keptBranches.length ? "\n" + T("Korunan branch'ler (içinde commit var): {list}", { list: res.keptBranches.join(", ") }) : ""));
       await selectProject(S.selectedProject);
     } catch (e) { showError(e); }
   }
@@ -597,8 +827,8 @@
   }
 
   // ───── sohbet ─────
-  const ROLE = { analist: "Analist", developer: "Developer", reviewer: "Reviewer", review: "Review", committer: "Committer" };
-  const STAGES = ["Plan", "Geliştirme", "İnceleme", "Senin onayın", "Teslim"];
+  const ROLE = { analist: T("Analist"), developer: "Developer", reviewer: "Reviewer", review: "Review", committer: "Committer" };
+  const STAGES = ["Plan", T("Geliştirme"), T("İnceleme"), T("Senin onayın"), T("Teslim")];
   const avatarRow = (role, label) => el("div", { class: "who" }, el("span", { class: "av " + role }, (ROLE[role] || "F")[0]), label);
   const avatar = (role) => el("span", { class: "av " + role }, (ROLE[role] || "F")[0]);
 
@@ -634,7 +864,8 @@
     }));
   }
 
-  const ago = (ms) => { const s = Math.floor(ms / 1000); return s < 60 ? `${s} sn` : s < 3600 ? `${Math.floor(s / 60)} dk ${s % 60} sn` : `${Math.floor(s / 3600)} sa ${Math.floor((s % 3600) / 60)} dk`; };
+  const UNIT = LANG === "tr" ? { s: "sn", m: "dk", h: "sa" } : { s: "s", m: "min", h: "h" };
+  const ago = (ms) => { const s = Math.floor(ms / 1000); return s < 60 ? `${s} ${UNIT.s}` : s < 3600 ? `${Math.floor(s / 60)} ${UNIT.m} ${s % 60} ${UNIT.s}` : `${Math.floor(s / 3600)} ${UNIT.h} ${Math.floor((s % 3600) / 60)} ${UNIT.m}`; };
   function renderMeta() {
     const s = S.sessions.get(S.selectedSession);
     if (!s || S.composing) { $("meta").textContent = ""; return; }
@@ -657,10 +888,10 @@
       return el("div", { class: "chk " + cls }, el("span", { class: "i" }, fail ? "✗" : skip ? "–" : "✓"), el("span", { class: "k" }, repo ? el("span", { class: "repo" }, repo) : null, name), el("span", {}, sum));
     }
     const v = /^Reviewer (PASS|FAIL)(.*)$/.exec(t);
-    if (v) return el("div", { class: "verdict " + v[1].toLowerCase() }, v[1] === "PASS" ? `✓ Reviewer onayladı${v[2]}` : `✗ Reviewer reddetti${v[2]} — geri bildirim developer'a gidiyor`);
+    if (v) return el("div", { class: "verdict " + v[1].toLowerCase() }, v[1] === "PASS" ? T("✓ Reviewer onayladı") + v[2] : T("✗ Reviewer reddetti") + v[2] + T(" — geri bildirim developer'a gidiyor"));
     const tur = /^· (Tur \d+\/\d+.*|Sürdürme turu .*)$/.exec(t);
     if (tur) return el("div", { class: "round" }, tur[1]);
-    if (/^(analist|developer|reviewer|review|committer): \$/.test(t)) return el("div", { class: "sys" }, `${ROLE[t.split(":")[0]]} bitti · ${t.split(": ")[1].split(" · ")[0]}`);
+    if (/^(analist|developer|reviewer|review|committer): \$/.test(t)) return el("div", { class: "sys" }, T("{role} bitti", { role: ROLE[t.split(":")[0]] }) + " · " + t.split(": ")[1].split(" · ")[0]);
     if (/^(Ajan:|Base:|Temiz çalışma alanı:|Proje kuralları:|Onaylanan içerik:|Görev dosyası mevcut|Bağımlılık|Bağımlılıklar|Ajanlara açılan MCP|İlgili repo|Commit'ler onaylanan|Jira'dan çekiliyor)/.test(t))
       return el("div", { class: "sys", title: t }, t.replace(/\/[^\s]*\/(wt|base)\b/, "…/$1"));
     return el("div", { class: "msg " + m.level }, t);
@@ -669,22 +900,22 @@
   function emptyState() {
     const tasks = S.tasks || [];
     return el("div", { class: "empty" },
-      el("h2", {}, S.selectedProject ? `${S.selectedProject} için bir görev başlat` : "Önce soldan bir proje seç"),
-      isWs() ? el("p", {}, "Bu bir workspace: proje seçmene gerek yok. Analist içindeki repoların hepsini okur, planda hangilerinin değişeceğini yazar; planı onaylayınca sadece o repolarda branch açılır.") : null,
+      el("h2", {}, S.selectedProject ? T("{p} için bir görev başlat", { p: S.selectedProject }) : T("Önce soldan bir proje seç")),
+      isWs() ? el("p", {}, T("Bu bir workspace: proje seçmene gerek yok. Analist içindeki repoların hepsini okur, planda hangilerinin değişeceğini yazar; planı onaylayınca sadece o repolarda branch açılır.")) : null,
       el("p", {}, S.mode === "review"
-        ? "Bir PR bağlantısı yapıştır (Bitbucket ya da GitHub). Bulgular burada listelenir; seçtiklerin PR'a satır yorumu olarak yazılır. Görevlerde review döngünün sonunda zaten kendiliğinden çalışır."
+        ? T("Bir PR bağlantısı yapıştır (Bitbucket ya da GitHub). Bulgular burada listelenir; seçtiklerin PR'a satır yorumu olarak yazılır. Görevlerde review döngünün sonunda zaten kendiliğinden çalışır.")
         : S.mode === "ask"
-        ? "Kod hakkında soru sor: ajan seçili projeleri (ve \"Birlikte\" seçtiklerini) okur, cevaplar; hiçbir şey değiştirmez. Cevabı beğenirsen tek tıkla işe çevirirsin."
-        : isWs() ? "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir." : "Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: IDT-1 IDT-2"),
+        ? T("Kod hakkında soru sor: ajan seçili projeleri (ve \"Birlikte\" seçtiklerini) okur, cevaplar; hiçbir şey değiştirmez. Cevabı beğenirsen tek tıkla işe çevirirsin.")
+        : isWs() ? T("Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir.") : T("Ne yapılmasını istediğini kendi cümlelerinle yaz ya da Jira anahtarını gir. Birbirine bağlı görevler için boşlukla: PROJ-1 PROJ-2")),
       tasks.length && S.mode !== "review" ? el("div", { class: "tasks" },
-        el("div", { class: "sys" }, "Son görevler — tıkla, kutuya yazılsın:"),
+        el("div", { class: "sys" }, T("Son görevler — tıkla, kutuya yazılsın:")),
         ...tasks.slice(0, 6).map((t) => el("div", { class: "t", onclick: () => { $("taskInput").value = t.key || t.file; $("taskInput").focus(); } },
-          el("span", { class: "key" }, t.key || "dosya"), el("span", { class: "tt" }, t.title.replace(new RegExp(`^${t.key} · `), ""))))) : null,
+          el("span", { class: "key" }, t.key || T("dosya")), el("span", { class: "tt" }, t.title.replace(new RegExp(`^${t.key} · `), ""))))) : null,
       el("div", { class: "how" },
-        el("div", {}, el("b", {}, avatar("analist"), "Analist"), "Görevi okur, plan ve kabul kriterleri yazar. Planı sen onaylarsın."),
-        el("div", {}, el("b", {}, avatar("developer"), "Developer"), "Kodu ve testleri ayrı bir kopyada yazar; testler her turda çalışır."),
-        el("div", {}, el("b", {}, avatar("reviewer"), "Reviewer"), "Bağımsız inceler; reddederse iş developer'a döner. Sonda dil bazlı Review çalışır, bulguları sana sorar."),
-        el("div", {}, el("b", {}, avatar("committer"), "Committer"), "Senin onayınla commit, push ve Jira yorumu.")));
+        el("div", {}, el("b", {}, avatar("analist"), T("Analist")), T("Görevi okur, plan ve kabul kriterleri yazar. Planı sen onaylarsın.")),
+        el("div", {}, el("b", {}, avatar("developer"), "Developer"), T("Kodu ve testleri ayrı bir kopyada yazar; testler her turda çalışır.")),
+        el("div", {}, el("b", {}, avatar("reviewer"), "Reviewer"), T("Bağımsız inceler; reddederse iş developer'a döner. Sonda dil bazlı Review çalışır, bulguları sana sorar.")),
+        el("div", {}, el("b", {}, avatar("committer"), "Committer"), T("Senin onayınla commit, push ve Jira yorumu."))));
   }
 
   function renderMain(scroll) {
@@ -693,7 +924,7 @@
     const showDetail = $("showDetail").checked;
     renderMeta();
     if (!s || S.composing) {
-      $("title").textContent = "Yeni görev";
+      $("title").textContent = T("Yeni görev");
       $("badge").style.display = "none";
       $("jumpBtn").style.display = "none";
       renderStepper(null);
@@ -706,12 +937,12 @@
     // soru sohbetinde kutu hep görünür (takip sorusu); görev sohbetinde iş bitince yeni görev için
     $("composer").style.display = s.kind === "ask" || !(s.status === "running" || s.status === "waiting") ? "" : "none";
     renderComposer();
-    $("title").replaceChildren(s.title, ...(s.companions || []).map((c) => el("span", { class: "comp", style: "margin-left:8px" }, `+ ${c.name}${c.edit ? " (değiştirir)" : " (okur)"}`)));
+    $("title").replaceChildren(s.title, ...(s.companions || []).map((c) => el("span", { class: "comp", style: "margin-left:8px" }, `+ ${c.name}${c.edit ? T(" (değiştirir)") : T(" (okur)")}`)));
     $("title").title = `${s.project} · ${s.title}`;
     const b = $("badge");
     b.style.display = "";
     b.className = "badge " + s.status;
-    b.textContent = s.kind === "ask" && s.status === "done" ? "cevaplandı" : statusText(s.status);
+    b.textContent = s.kind === "ask" && s.status === "done" ? T("cevaplandı") : statusText(s.status);
     const atBottom = $("chat").scrollTop + $("chat").clientHeight >= $("chat").scrollHeight - 40;
     const nodes = [];
     // katlanabilir blok (uzun plan metni, süre tablosu): kullanıcının açıp kapattığı yeniden çizimde korunur
@@ -726,7 +957,7 @@
     for (const m of s.messages) {
       if (m.level === "detail") {
         const rm = /^\s*▸ (\w+)$/.exec(m.text);
-        if (rm) { role = rm[1]; nodes.push(el("div", { class: "who" }, avatar(role), s.kind === "ask" ? "Kodu inceliyor" : `${ROLE[role] || role} çalışıyor`)); continue; }
+        if (rm) { role = rm[1]; nodes.push(el("div", { class: "who" }, avatar(role), s.kind === "ask" ? T("Kodu inceliyor") : T("{role} çalışıyor", { role: ROLE[role] || role }))); continue; }
         if (showDetail) nodes.push(renderDetail(m.text));
         continue;
       }
@@ -735,22 +966,22 @@
       else if (m.level === "user") nodes.push(el("div", { class: "msg user" }, m.text));
       else if (m.level === "answer") {
         const q = [...s.messages].reverse().find((x) => x.level === "user" && x.seq < m.seq)?.text || "";
-        nodes.push(el("div", {}, avatarRow("analist", "Cevap"), el("div", { class: "msg answer", html: md(m.text) }),
+        nodes.push(el("div", {}, avatarRow("analist", T("Cevap")), el("div", { class: "msg answer", html: md(m.text) }),
           el("div", { class: "answer-actions" },
-            el("button", { class: "small", title: "Bu soruyu ve cevabı not olarak alıp görev başlatma kutusuna geçer", onclick: () => toTask(q, m.text, s) }, "Bunu iş olarak başlat"),
-            el("button", { class: "small", onclick: () => copyText(m.text) }, "Kopyala"))));
+            el("button", { class: "small", title: T("Bu soruyu ve cevabı not olarak alıp görev başlatma kutusuna geçer"), onclick: () => toTask(q, m.text, s) }, T("Bunu iş olarak başlat")),
+            el("button", { class: "small", onclick: () => copyText(m.text) }, T("Kopyala")))));
       }
       else if (m.text.split("\n").length > 12) {
         const [first, ...rest] = m.text.replace(/^\n+/, "").split("\n");
-        nodes.push(fold(`m${m.seq}`, "msg " + m.level, first.replace(/^[─\s]+|[─\s]+$/g, "") || "ayrıntı", rest.join("\n"), false));
+        nodes.push(fold(`m${m.seq}`, "msg " + m.level, first.replace(/^[─\s]+|[─\s]+$/g, "") || T("ayrıntı"), rest.join("\n"), false));
       }
       else nodes.push(renderInfo(m));
     }
     if (s.status === "running" && preparing(s)) nodes.push(preparingBox(s));
     else if (s.status === "running") nodes.push(el("div", { class: "typing" }, el("span"), el("span"), el("span")));
     if (s.canResume && s.status !== "running" && s.status !== "waiting") {
-      const btn = el("button", { class: "primary", onclick: () => resumeSession(s, btn) }, "Kaldığı yerden devam et");
-      nodes.push(el("div", { class: "resume-bar" }, el("span", {}, s.interrupted ? "Bu iş yarıda kaldı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz." : "Bu iş tamamlanmadı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz."), btn));
+      const btn = el("button", { class: "primary", onclick: () => resumeSession(s, btn) }, T("Kaldığı yerden devam et"));
+      nodes.push(el("div", { class: "resume-bar" }, el("span", {}, s.interrupted ? T("Bu iş yarıda kaldı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz.") : T("Bu iş tamamlanmadı. Çalışma kopyası duruyor; tamamlanan adımlar tekrar çalışmaz.")), btn));
     }
     if (s.prompt) {
       // kart yeniden çizilmez: yazmakta olduğun yorum ve seçimlerin kaybolmasın
@@ -793,7 +1024,7 @@
   function commentBox(label, placeholder, onSend) {
     const box = el("div", { style: "display:none;flex-direction:column;gap:6px" });
     const ta = el("textarea", { placeholder });
-    const send = el("button", { class: "primary" }, "Gönder");
+    const send = el("button", { class: "primary" }, T("Gönder"));
     send.onclick = () => { if (ta.value.trim()) onSend(ta.value, [send]); else ta.focus(); };
     box.append(ta, el("div", { class: "actions" }, send));
     const open = el("button", { onclick: () => { box.style.display = box.style.display === "none" ? "flex" : "none"; ta.focus(); } }, label);
@@ -805,44 +1036,44 @@
     const card = el("div", { class: "card" });
     const go = (value, btns) => answer(s, p, value, btns ?? [...card.querySelectorAll("button")]);
     if (p.kind === "plan") {
-      const cm = commentBox("Yorum yaz", "Analiste notun: neyi değiştirsin, neyi eklesin?", (comment) => go({ action: "revise", comment }));
+      const cm = commentBox(T("Yorum yaz"), T("Analiste notun: neyi değiştirsin, neyi eklesin?"), (comment) => go({ action: "revise", comment }));
       add(card, 
-        el("h3", {}, c.round > 1 ? `Güncellenen plan (${c.round}. tur) — onaylıyor musun?` : "Plan hazır — onaylıyor musun?"),
-        c.reused ? el("div", { class: "hint" }, "Bu plan önceki bir çalıştırmadan geliyor.") : null,
+        el("h3", {}, c.round > 1 ? T("Güncellenen plan ({n}. tur) — onaylıyor musun?", { n: c.round }) : T("Plan hazır — onaylıyor musun?")),
+        c.reused ? el("div", { class: "hint" }, T("Bu plan önceki bir çalıştırmadan geliyor.")) : null,
         el("div", { class: "md", html: md(c.plan) }),
         el("div", { class: "actions" },
-          el("button", { class: "primary", onclick: () => go({ action: "approve" }) }, "Onayla, geliştirmeye geç"),
+          el("button", { class: "primary", onclick: () => go({ action: "approve" }) }, T("Onayla, geliştirmeye geç")),
           cm.open,
-          c.reused ? el("button", { onclick: () => go({ action: "restart" }) }, "Baştan analiz et") : null,
-          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, "İptal (plan saklanır)")),
+          c.reused ? el("button", { onclick: () => go({ action: "restart" }) }, T("Baştan analiz et")) : null,
+          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, T("İptal (plan saklanır)"))),
         cm.box);
     } else if (p.kind === "questions") {
       const dec = c.kind === "decisions";
       const inputs = {};
       add(card, 
-        el("h3", {}, dec ? "Karar gerekli — reviewer bir çelişki buldu, seçimi sen yap" : `Açık sorular${c.round > 1 ? ` (${c.round}. tur)` : ""} — geliştirmeye geçmeden cevabın gerekiyor`),
+        el("h3", {}, dec ? T("Karar gerekli — reviewer bir çelişki buldu, seçimi sen yap") : T("Açık sorular") + (c.round > 1 ? T(" ({n}. tur)", { n: c.round }) : "") + T(" — geliştirmeye geçmeden cevabın gerekiyor")),
         ...(c.questions || []).map((q) => {
-          const ta = el("textarea", { placeholder: q.fallback ? `Boş bırakırsan: ${q.fallback}` : "Cevabın" });
+          const ta = el("textarea", { placeholder: q.fallback ? T("Boş bırakırsan: {x}", { x: q.fallback }) : T("Cevabın") });
           inputs[q.id] = ta;
           return el("div", { class: "q" }, el("div", {}, el("span", { class: "qid" }, q.id + " "), el("span", { html: inline(q.text) })), ta);
         }),
         el("div", { class: "actions" },
-          el("button", { class: "primary", onclick: () => go({ action: "answer", answers: Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, t.value])) }) }, dec ? "Kararları gönder" : "Cevapları gönder"),
-          el("button", { onclick: () => go({ action: "assume" }) }, dec ? "Reviewer'ın önerileriyle devam" : "Varsayılanlarla devam"),
-          c.canPostToJira ? el("button", { onclick: () => go({ action: "jira" }) }, "Jira'ya yaz ve dur") : null,
-          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, "Durdur")),
-        el("div", { class: "hint" }, dec ? "Boş bıraktığın konuda reviewer'ın önerisi kabul edilir." : "Boş bıraktığın soruda analistin önerdiği varsayılan kullanılır; Jira yorumunda \"Varsayımlar\" olarak listelenir."));
+          el("button", { class: "primary", onclick: () => go({ action: "answer", answers: Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, t.value])) }) }, dec ? T("Kararları gönder") : T("Cevapları gönder")),
+          el("button", { onclick: () => go({ action: "assume" }) }, dec ? T("Reviewer'ın önerileriyle devam") : T("Varsayılanlarla devam")),
+          c.canPostToJira ? el("button", { onclick: () => go({ action: "jira" }) }, T("Jira'ya yaz ve dur")) : null,
+          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, T("Durdur"))),
+        el("div", { class: "hint" }, dec ? T("Boş bıraktığın konuda reviewer'ın önerisi kabul edilir.") : T("Boş bıraktığın soruda analistin önerdiği varsayılan kullanılır; Jira yorumunda \"Varsayımlar\" olarak listelenir.")));
     } else if (p.kind === "triage") {
       const items = c.items || [];
       const choices = items.map((it) => ({ choice: it.suggest, note: "" }));
-      const LABEL = { fix: "Bu işte düzelt", manual: "Elle yapacağım", followup: "Ayrı iş", skip: "Geç" };
+      const LABEL = { fix: T("Bu işte düzelt"), manual: T("Elle yapacağım"), followup: T("Ayrı iş"), skip: T("Geç") };
       const askIdx = items.map((it, i) => (it.ask ? i : -1)).filter((i) => i >= 0);
       const autoIdx = items.map((it, i) => (!it.ask ? i : -1)).filter((i) => i >= 0);
       let expandAll = false;
       const listBox = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
       const row = (i) => {
         const it = items[i];
-        const note = el("textarea", { placeholder: it.decision ? "Kararın / notun (boş = reviewer'ın önerisi)" : "Developer'a not (isteğe bağlı)", style: "display:none;min-height:44px" });
+        const note = el("textarea", { placeholder: it.decision ? T("Kararın / notun (boş = reviewer'ın önerisi)") : T("Developer'a not (isteğe bağlı)"), style: "display:none;min-height:44px" });
         note.oninput = () => (choices[i].note = note.value);
         const seg = el("div", { class: "seg" });
         const paint = () => {
@@ -859,96 +1090,96 @@
       };
       paintList();
       add(card, 
-        el("h3", {}, `İncelenmesi önerilenler — commit'ten önce (${items.length} madde)`),
-        el("div", { class: "hint" }, "Bu bir onay değil, dağıtım: her madde ya bu işte düzeltilir, ya Jira'ya yazılır, ya da geçilir. Commit her durumda devam eder. ★ = öneri."),
+        el("h3", {}, T("İncelenmesi önerilenler — commit'ten önce ({n} madde)", { n: items.length })),
+        el("div", { class: "hint" }, T("Bu bir onay değil, dağıtım: her madde ya bu işte düzeltilir, ya Jira'ya yazılır, ya da geçilir. Commit her durumda devam eder. ★ = öneri.")),
         autoIdx.length && !expandAll ? el("div", {},
-          el("div", { class: "hint" }, `Sorulmadan kaydedilenler (${autoIdx.length}) — Jira yorumuna yazılır:`),
+          el("div", { class: "hint" }, T("Sorulmadan kaydedilenler ({n}) — Jira yorumuna yazılır:", { n: autoIdx.length })),
           el("ul", { class: "auto-list" }, ...autoIdx.map((i) => el("li", {}, el("span", { class: "tag" }, items[i].label), `→ ${LABEL[items[i].suggest]}: `, items[i].text))),
-          el("button", { class: "small", onclick: (e) => { expandAll = true; e.target.parentElement.remove(); paintList(); } }, "Bunları da tek tek seç")) : null,
-        askIdx.length ? el("div", { class: "hint", style: "font-weight:600" }, `Kararını gerektiren ${askIdx.length} madde:`) : null,
+          el("button", { class: "small", onclick: (e) => { expandAll = true; e.target.parentElement.remove(); paintList(); } }, T("Bunları da tek tek seç"))) : null,
+        askIdx.length ? el("div", { class: "hint", style: "font-weight:600" }, T("Kararını gerektiren {n} madde:", { n: askIdx.length })) : null,
         listBox,
-        el("div", { class: "actions" }, el("button", { class: "primary", onclick: () => go({ choices }) }, "Kaydet ve devam et")));
+        el("div", { class: "actions" }, el("button", { class: "primary", onclick: () => go({ choices }) }, T("Kaydet ve devam et"))));
     } else if (p.kind === "changes") {
-      const cm = commentBox("Değişiklik iste", "Developer'a notun: neyi değiştirsin? (testler ve reviewer tekrar çalışır)", (comment) => go({ action: "revise", comment }));
+      const cm = commentBox(T("Değişiklik iste"), T("Developer'a notun: neyi değiştirsin? (testler ve reviewer tekrar çalışır)"), (comment) => go({ action: "revise", comment }));
       const diffBox = el("div");
-      const showDiff = el("button", {}, "Farkın tamamını göster");
+      const showDiff = el("button", {}, T("Farkın tamamını göster"));
       showDiff.onclick = async () => {
-        if (diffBox.childNodes.length) { diffBox.replaceChildren(); showDiff.textContent = "Farkın tamamını göster"; return; }
+        if (diffBox.childNodes.length) { diffBox.replaceChildren(); showDiff.textContent = T("Farkın tamamını göster"); return; }
         try {
           const { diff } = await api("GET", `/api/sessions/${s.id}/diff`);
           const pre = el("pre", { class: "diff", style: "max-height:520px" });
           for (const line of diff.split("\n")) pre.append(el("span", { class: /^\+(?!\+\+)/.test(line) ? "a" : /^-(?!--)/.test(line) ? "d" : /^@@|^diff /.test(line) ? "h" : "" }, line + "\n"));
           diffBox.replaceChildren(pre);
-          showDiff.textContent = "Farkı gizle";
+          showDiff.textContent = T("Farkı gizle");
         } catch (e) { showError(e); }
       };
       const tri = c.triage || [];
       const pick = (x) => tri.filter((t) => t.choice === x);
       add(card, 
-        el("h3", {}, "İş tamamlandı — commit'ten önce onayın gerekiyor"),
+        el("h3", {}, T("İş tamamlandı — commit'ten önce onayın gerekiyor")),
         c.reviewerNote ? el("div", { class: "md", html: md(c.reviewerNote), style: "max-height:260px" }) : null,
-        c.assumptions?.length ? el("div", {}, el("b", {}, "Varsayımlar"), el("ul", {}, ...c.assumptions.map((a) => el("li", {}, a)))) : null,
+        c.assumptions?.length ? el("div", {}, el("b", {}, T("Varsayımlar")), el("ul", {}, ...c.assumptions.map((a) => el("li", {}, a)))) : null,
         tri.length ? el("div", {},
-          pick("manual").length ? el("div", {}, el("b", {}, "Elle yapılacaklar (Jira'ya kontrol listesi)"), el("ul", {}, ...pick("manual").map((t) => el("li", {}, t.text)))) : null,
-          pick("followup").length ? el("div", {}, el("b", {}, "Önerilen ayrı işler"), el("ul", {}, ...pick("followup").map((t) => el("li", {}, t.text)))) : null,
-          pick("fix").length ? el("div", {}, el("b", {}, "Bu işte düzeltilenler"), el("ul", {}, ...pick("fix").map((t) => el("li", {}, t.text)))) : null)
-          : c.attention?.length ? el("div", {}, el("b", {}, "İncelenmesi önerilenler"), el("ul", {}, ...c.attention.map((a) => el("li", {}, el("span", { class: "tag" }, a.label), a.text)))) : null,
-        el("div", {}, el("b", {}, "Değişen dosyalar"), el("pre", {}, c.diffStat || "(fark yok)")),
-        el("div", { class: "hint" }, `Kodu editöründe de açabilirsin: ${c.worktree || ""}`),
+          pick("manual").length ? el("div", {}, el("b", {}, T("Elle yapılacaklar (Jira'ya kontrol listesi)")), el("ul", {}, ...pick("manual").map((t) => el("li", {}, t.text)))) : null,
+          pick("followup").length ? el("div", {}, el("b", {}, T("Önerilen ayrı işler")), el("ul", {}, ...pick("followup").map((t) => el("li", {}, t.text)))) : null,
+          pick("fix").length ? el("div", {}, el("b", {}, T("Bu işte düzeltilenler")), el("ul", {}, ...pick("fix").map((t) => el("li", {}, t.text)))) : null)
+          : c.attention?.length ? el("div", {}, el("b", {}, T("İncelenmesi önerilenler")), el("ul", {}, ...c.attention.map((a) => el("li", {}, el("span", { class: "tag" }, a.label), a.text)))) : null,
+        el("div", {}, el("b", {}, T("Değişen dosyalar")), el("pre", {}, c.diffStat || T("(fark yok)"))),
+        el("div", { class: "hint" }, T("Kodu editöründe de açabilirsin: {path}", { path: c.worktree || "" })),
         el("div", { class: "actions" },
-          el("button", { class: "primary", onclick: () => go({ action: "approve" }) }, "Onayla: commit, push, Jira"),
+          el("button", { class: "primary", onclick: () => go({ action: "approve" }) }, T("Onayla: commit, push, Jira")),
           showDiff,
           c.canRevise ? cm.open : null,
-          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, "Şimdilik onaylama")),
+          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, T("Şimdilik onaylama"))),
         diffBox,
         c.canRevise ? cm.box : null);
     } else if (p.kind === "scope") {
       const repos = new Set(c.expandable || []);
       add(card, 
-        el("h3", {}, `Kapsam talebi (tur ${c.turn}) — kararın gerekiyor`),
+        el("h3", {}, T("Kapsam talebi (tur {n}) — kararın gerekiyor", { n: c.turn })),
         el("div", { class: "md", html: md(c.request) }),
         (c.expandable || []).length
-          ? el("div", { class: "actions" }, el("span", { class: "hint" }, "Yazılabilir yapılacak repolar:"), ...(c.expandable || []).map((r) => {
+          ? el("div", { class: "actions" }, el("span", { class: "hint" }, T("Yazılabilir yapılacak repolar:")), ...(c.expandable || []).map((r) => {
               const cb = el("input", { type: "checkbox", checked: true, onchange: () => (cb.checked ? repos.add(r) : repos.delete(r)) });
               return el("label", {}, cb, r);
             }))
-          : el("div", { class: "hint" }, "flowloop.yaml'ın izin verdiği kapalı repo yok; kapsam genişletilemez (tavan: flowloop.yaml → related[].edit)."),
+          : el("div", { class: "hint" }, T("flowloop.yaml'ın izin verdiği kapalı repo yok; kapsam genişletilemez (tavan: flowloop.yaml → related[].edit).")),
         el("div", { class: "actions" },
-          (c.expandable || []).length ? el("button", { class: "primary", onclick: () => go({ action: "expand", repos: [...repos] }) }, "Kapsamı genişlet") : null,
-          el("button", { onclick: () => go({ action: "continue" }) }, "Genişletmeden devam et"),
-          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, "Durdur")));
+          (c.expandable || []).length ? el("button", { class: "primary", onclick: () => go({ action: "expand", repos: [...repos] }) }, T("Kapsamı genişlet")) : null,
+          el("button", { onclick: () => go({ action: "continue" }) }, T("Genişletmeden devam et")),
+          el("button", { class: "danger", onclick: () => go({ action: "cancel" }) }, T("Durdur"))));
     } else if (p.kind === "budget") {
       const amt = el("input", { type: "text", value: String(c.step ?? 1), style: "width:90px" });
       add(card, 
-        el("h3", {}, `${c.role} için ayrılan bütçe doldu`),
-        el("div", { class: "hint" }, `Bu rolde $${Number(c.spentUsd || 0).toFixed(2)}, çalıştırmada toplam $${Number(c.totalSpentUsd || 0).toFixed(2)} (SDK'nın tahmini). Ek bütçeyle ajan kaldığı yerden devam eder.`),
+        el("h3", {}, T("{role} için ayrılan bütçe doldu", { role: c.role })),
+        el("div", { class: "hint" }, T("Bu rolde ${a}, çalıştırmada toplam ${b} (SDK'nın tahmini). Ek bütçeyle ajan kaldığı yerden devam eder.", { a: Number(c.spentUsd || 0).toFixed(2), b: Number(c.totalSpentUsd || 0).toFixed(2) })),
         el("div", { class: "actions" },
-          el("button", { class: "primary", onclick: () => go({ amount: c.step }) }, `+$${Number(c.step).toFixed(2)} ile devam`),
-          el("span", {}, "ya da $"), amt, el("button", { onclick: () => go({ amount: Number(amt.value.replace(",", ".")) }) }, "Bu tutarla devam"),
-          el("button", { class: "danger", onclick: () => go({ amount: 0 }) }, "Durdur")));
+          el("button", { class: "primary", onclick: () => go({ amount: c.step }) }, T("+${n} ile devam", { n: Number(c.step).toFixed(2) })),
+          el("span", {}, T("ya da $")), amt, el("button", { onclick: () => go({ amount: Number(amt.value.replace(",", ".")) }) }, T("Bu tutarla devam")),
+          el("button", { class: "danger", onclick: () => go({ amount: 0 }) }, T("Durdur"))));
     } else if (p.kind === "review") {
       const items = c.findings || [];
       const on = new Set(items.map((_, i) => i));
       const send = el("button", { class: "primary", onclick: () => go({ post: [...on] }) });
-      const paint = () => { send.textContent = `Seçilenleri PR'a yaz (${on.size})`; send.disabled = !on.size; };
+      const paint = () => { send.textContent = T("Seçilenleri PR'a yaz ({n})", { n: on.size }); send.disabled = !on.size; };
       paint();
       add(card,
-        el("h3", {}, `Review bitti: ${items.length} bulgu. Hangileri PR'a yazılsın?`),
+        el("h3", {}, T("Review bitti: {n} bulgu. Hangileri PR'a yazılsın?", { n: items.length })),
         ...items.map((f, i) => {
           const cb = el("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? on.add(i) : on.delete(i); paint(); } });
           return el("div", { class: "q" },
             el("label", {}, cb, " ", el("span", { class: "tag" }, f.label), el("b", {}, f.title)),
             el("div", {}, el("code", {}, f.at)),
             el("div", { html: inline(f.problem) }),
-            f.why ? el("div", {}, el("b", {}, "Neden önemli: "), el("span", { html: inline(f.why) })) : null,
-            el("div", {}, el("b", {}, "Düzeltme: "), el("span", { html: inline(f.fix) })),
+            f.why ? el("div", {}, el("b", {}, T("Neden önemli: ")), el("span", { html: inline(f.why) })) : null,
+            el("div", {}, el("b", {}, T("Düzeltme: ")), el("span", { html: inline(f.fix) })),
             f.code.trim() ? el("pre", {}, f.code) : null);
         }),
-        el("div", { class: "actions" }, send, el("button", { onclick: () => go({ post: [] }) }, "Hiçbirini yazma")));
+        el("div", { class: "actions" }, send, el("button", { onclick: () => go({ post: [] }) }, T("Hiçbirini yazma"))));
     } else if (p.kind === "confirm") {
       add(card, el("h3", {}, c.question), el("div", { class: "actions" },
-        el("button", { class: "primary", onclick: () => go({ yes: true }) }, "Evet"),
-        el("button", { onclick: () => go({ yes: false }) }, "Hayır")));
+        el("button", { class: "primary", onclick: () => go({ yes: true }) }, T("Evet")),
+        el("button", { onclick: () => go({ yes: false }) }, T("Hayır"))));
     }
     return card;
   }
@@ -969,16 +1200,16 @@
     $("relPicker").style.display = mode === "review" ? "none" : "";
     const busy = f && (f.status === "running" || f.status === "waiting");
     $("taskInput").placeholder = f
-      ? (busy ? "Cevap hazırlanıyor…" : "Takip sorusu — aynı konuşmada devam eder (Enter gönderir, Shift+Enter yeni satır)")
+      ? (busy ? T("Cevap hazırlanıyor…") : T("Takip sorusu — aynı konuşmada devam eder (Enter gönderir, Shift+Enter yeni satır)"))
       : mode === "review"
-        ? "PR bağlantısı ya da seçili projede numara: https://bitbucket.org/ekip/repo/pull-requests/12"
+        ? T("PR bağlantısı ya da seçili projede numara: https://bitbucket.org/ekip/repo/pull-requests/12")
       : mode === "ask"
-        ? "Seçili projelerin kodu hakkında sor: \"desi nerede hesaplanıyor?\" — ajan sadece okur, hiçbir şey değiştirmez"
-        : "Ne yapılsın? \"ShipmentService'te desiyi ÖT zorunlu gönderide de işle\" ya da Jira: IDT-123 (birden fazla: IDT-1 IDT-2)";
-    $("startBtn").textContent = f || mode === "ask" ? "Sor" : mode === "review" ? "İncele" : "Başlat";
+        ? T("Seçili projelerin kodu hakkında sor: \"indirim nerede hesaplanıyor?\" — ajan sadece okur, hiçbir şey değiştirmez")
+        : T("Ne yapılsın? \"OrderService'te indirimi kargo ücretine de uygula\" ya da Jira: PROJ-123 (birden fazla: PROJ-1 PROJ-2)");
+    $("startBtn").textContent = f || mode === "ask" ? T("Sor") : mode === "review" ? T("İncele") : T("Başlat");
     $("startBtn").disabled = !S.selectedProject || !!busy;
     $("ctxNote").style.display = S.ctx && mode === "task" && !f ? "" : "none";
-    if (S.ctx) $("ctxNote").replaceChildren("Sohbetteki cevap göreve not olarak eklenecek.", el("button", { class: "small", onclick: () => { S.ctx = null; renderComposer(); } }, "Çıkar"));
+    if (S.ctx) $("ctxNote").replaceChildren(T("Sohbetteki cevap göreve not olarak eklenecek."), el("button", { class: "small", onclick: () => { S.ctx = null; renderComposer(); } }, T("Çıkar")));
   }
   const growInput = () => { const t = $("taskInput"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 220) + "px"; };
 
@@ -998,8 +1229,8 @@
     const t = el("span", { class: "elapsed", "data-since": String(since) }, ago(Date.now() - since));
     const last = [...s.messages].reverse().find((m) => (m.level === "info" || m.level === "ok" || m.level === "warn") && !/^Ajan:/.test(m.text));
     return el("div", { class: "preparing" }, el("div", { class: "spinner" }),
-      el("div", {}, el("div", {}, el("b", {}, "Hazırlanıyor… "), t),
-        el("div", { class: "sub" }, last ? last.text.split("\n")[0].slice(0, 140) : "Görev alınıyor, base güncelleniyor, bağımlılıklar kuruluyor. Bu bir dakikayı geçebilir; ekran bu sırada donmuş görünebilir.")));
+      el("div", {}, el("div", {}, el("b", {}, T("Hazırlanıyor… ")), t),
+        el("div", { class: "sub" }, last ? last.text.split("\n")[0].slice(0, 140) : T("Görev alınıyor, base güncelleniyor, bağımlılıklar kuruluyor. Bu bir dakikayı geçebilir; ekran bu sırada donmuş görünebilir."))));
   }
   // süre tarayıcıda sayılır: sunucu uzun bir komutu beklerken de ilerler
   setInterval(() => {
@@ -1009,9 +1240,9 @@
   async function startTask() {
     const text = $("taskInput").value.trim();
     if (!text) return $("taskInput").focus();
-    if (!S.selectedProject) return showError("Önce soldan bir proje seç.");
+    if (!S.selectedProject) return showError(T("Önce soldan bir proje seç."));
     $("startBtn").disabled = true;
-    $("startBtn").textContent = "Başlatılıyor…";
+    $("startBtn").textContent = T("Başlatılıyor…");
     try {
       const f = followUp();
       if (f) {
@@ -1038,12 +1269,12 @@
   let attention = 0;
   function flagTitle() {
     const waiting = [...S.sessions.values()].filter((s) => s.status === "waiting").length;
-    document.title = waiting ? `(${waiting}) flowloop — cevabın bekleniyor` : "flowloop";
+    document.title = waiting ? `(${waiting}) flowloop — ${T("cevabın bekleniyor")}` : "flowloop";
   }
   function connect() {
     const es = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
-    es.onopen = () => { $("conn").className = "conn"; $("conn").title = "bağlı"; refresh(); };
-    es.onerror = () => { $("conn").className = "conn off"; $("conn").title = "bağlantı yok — flowloop ui çalışıyor mu?"; };
+    es.onopen = () => { $("conn").className = "conn"; $("conn").title = T("bağlı"); refresh(); };
+    es.onerror = () => { $("conn").className = "conn off"; $("conn").title = T("bağlantı yok — flowloop ui çalışıyor mu?"); };
     es.onmessage = (ev) => {
       const e = JSON.parse(ev.data);
       let s = S.sessions.get(e.session);
@@ -1057,7 +1288,7 @@
         s.prompt = e.data;
         s.status = e.data ? "waiting" : "running";
         if (e.data && document.hidden && "Notification" in window && Notification.permission === "granted") {
-          new Notification("flowloop: cevabın bekleniyor", { body: `${s.project} · ${s.title}` });
+          new Notification("flowloop: " + T("cevabın bekleniyor"), { body: `${s.project} · ${s.title}` });
         }
       }
       flagTitle();
@@ -1123,8 +1354,8 @@
       $("addProject").classList.remove("open");
       await refresh(false);
       if (r.added.length) selectProject(r.added[0].name);
-      const msg = [r.added.length ? `${r.added.length} proje eklendi: ${r.added.map((p) => p.name).join(", ")}` : "",
-        r.notReady.length ? `flowloop kurulu olmayan ${r.notReady.length} repo atlandı (o klasörde flowloop init çalıştır): ${r.notReady.join(", ")}` : ""].filter(Boolean).join("\n");
+      const msg = [r.added.length ? T("{n} proje eklendi: {list}", { n: r.added.length, list: r.added.map((p) => p.name).join(", ") }) : "",
+        r.notReady.length ? T("flowloop kurulu olmayan {n} repo atlandı (o klasörde flowloop init çalıştır): {list}", { n: r.notReady.length, list: r.notReady.join(", ") }) : ""].filter(Boolean).join("\n");
       if (msg) showInfo(msg);
     } catch (e) { showError(e); }
   };
@@ -1233,7 +1464,7 @@
   }
 
   if (!token) {
-    document.body.innerHTML = '<div class="empty" style="margin:20vh auto"><h2>Anahtar yok</h2><p>Bu sayfayı flowloop ui komutunun yazdığı adresle aç.</p></div>';
+    document.body.innerHTML = `<div class="empty" style="margin:20vh auto"><h2>${esc(T("Anahtar yok"))}</h2><p>${esc(T("Bu sayfayı flowloop ui komutunun yazdığı adresle aç."))}</p></div>`;
     return;
   }
   connect();

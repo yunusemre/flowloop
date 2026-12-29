@@ -25,7 +25,7 @@ Bütün ayrıntılar: **[Kullanım kılavuzu (KULLANIM.md)](KULLANIM.md)** · S�
 | Yapay zekâ erişimi | **Zorunlu.** Claude aboneliği, Anthropic API anahtarı ya da Cursor aboneliği |
 | Jira | İsteğe bağlı. Sadece Jira Cloud (`*.atlassian.net`) desteklenir |
 | Kod deposu | GitHub, GitLab ya da Bitbucket; push yetkin olmalı |
-| Arayüz dili | Türkçe |
+| Arayüz dili | Türkçe ve İngilizce (sohbet arayüzü ve eklenti; ajan mesajları şimdilik Türkçe) |
 
 ## Başlangıç
 
